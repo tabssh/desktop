@@ -233,7 +233,7 @@ The single binary contains **everything the app needs to function**. The user is
 |------|-------------|
 | **MIT License** | All project code is MIT licensed unless IDEA.md explicitly states an additional compatible license policy |
 | **3rd party attribution** | All third-party licenses are listed in `LICENSE.md`. Generation, allowlist/denylist, IDEA.md exception path, and the user-visible licenses surface live in PART 11 → "License Compliance" |
-| **GPL / AGPL / LGPL denied by default** | Static linking would relicense the distributed binary away from MIT. Allowed only via a documented IDEA.md exception (PART 11 → "License Compliance") |
+| **Copyleft code dependencies are denied by default** | GPL/AGPL/LGPL obligations depend on the license and integration. Use requires the documented review and exception path in PART 11 → "License Compliance"; this default does not prohibit independent bundled content separately licensed and distributed in compliance with its terms |
 | **Free & open source** | No paid tiers, enterprise gating, or artificial feature segmentation |
 | **No premium features** | GUI, TUI, and CLI surfaces expose the same core product capabilities where applicable |
 | **No activation gates** | No license keys, phone-home unlocks, or paywalled code paths |
@@ -469,7 +469,7 @@ Distribution artifact names follow the schema:
 **Other rules:**
 - Local (in-tree) primary binary name: `{project_name}` (no platform/arch suffix during local development inside the Docker image)
 - If optional helper binaries exist, use `{project_name}-{tool}` for the in-tree name and `{project_name}-{tool}-{platform}-{arch}{.ext}` for distribution
-- Checksums are published as two aggregate files per release — `sha256.txt` and `sha512.txt` — covering every artifact in standard `sha256sum`/`sha512sum` format (`{hash}  {filename}` per line); never per-artifact sidecar files
+- Checksums are published as two aggregate files per release — `sha256.txt` and `sha512.txt` — covering every other published asset in standard `sha256sum`/`sha512sum` format (`{hash}  {filename}` per line); neither manifest includes itself or the other manifest, and both use the same pre-captured asset list after all other assets are staged; never per-artifact sidecar files
 
 **Single-binary rule:** the default user experience is "download one file, run it." The primary binary MUST be self-sufficient (PART 0 → "Self-Contained Assets"). Helper binaries are not a substitute for putting features into the primary binary; if a feature can live behind a CLI subcommand of the primary binary, it MUST.
 
@@ -740,11 +740,11 @@ $(CARGO_DOCKER) cargo clippy --workspace --all-targets --all-features -- -D warn
 # Tests
 $(CARGO_DOCKER) cargo test --workspace --all-features
 
-# Release build (artifacts land in binaries/ via the mounted workspace)
+# Release build (local output stays under the project temp root)
 $(CARGO_DOCKER) \
-  sh -c "cargo build --release --target x86_64-unknown-linux-musl && \
+  sh -c "mkdir -p \"$PROJECT_TMP_DIR/rust/release\" && cargo build --release --target x86_64-unknown-linux-musl && \
     cp target/x86_64-unknown-linux-musl/release/{project_name} \
-      binaries/{project_name}-linux-amd64"
+      \"$PROJECT_TMP_DIR/rust/release/{project_name}-linux-amd64\""
 
 # Run with display forwarding via the `gui` compose service, which mounts
 # the X11 / Wayland sockets and exports DISPLAY / WAYLAND_DISPLAY (see
@@ -755,6 +755,10 @@ docker compose run --rm gui cargo run -- --ui gui
 Bare `cargo …` invocations on the host are forbidden by PART 0 → "No Host Toolchain or Binary Execution."
 
 ## Build Rules
+
+### Local caches and outputs
+
+Use the stable project root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; do not add a random suffix to the root. The Makefile sets `PROJECT_TMP_DIR` to this path, reuses `$PROJECT_TMP_DIR/rust/cargo` and `$PROJECT_TMP_DIR/rust/target` for Cargo state, and writes local binaries and release outputs to `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/`. Put disposable test data and coverage under `$PROJECT_TMP_DIR/runs/{run-id}/`, then remove that run directory when the command ends. At least weekly, prune only run directories older than 7 days after confirming no process or container uses them; at least monthly, inspect cache/output sizes. `cargo clean` removes this project's target artifacts; Cargo manages its registry cache automatically on supported versions. Never create per-run cache copies or generated output in the checkout. CI may use its ephemeral workspace for uploaded release artifacts.
 
 - **Pure Rust by default** — every dependency is pure Rust unless a specific exception is documented in `IDEA.md` and the C code is statically linked into the final binary (PART 0 → "Rust-Only Application")
 - Release builds use `cargo build --release` against a static target (e.g., `--target x86_64-unknown-linux-musl`) inside the Docker image
@@ -803,10 +807,11 @@ BUILD_EPOCH="$(date -u +%s)"
 VERSION="${VERSION}" \
 COMMIT_ID="$(git rev-parse --short=7 HEAD)" \
 BUILD_EPOCH="${BUILD_EPOCH}" \
-cargo build --release --target x86_64-unknown-linux-musl
+CARGO_TARGET_DIR="$PROJECT_TMP_DIR/rust/target" cargo build --release --target x86_64-unknown-linux-musl
 
-cp target/x86_64-unknown-linux-musl/release/{project_name} \
-  binaries/{project_name}-linux-amd64
+mkdir -p "$PROJECT_TMP_DIR/rust/release"
+cp "$PROJECT_TMP_DIR/rust/target/x86_64-unknown-linux-musl/release/{project_name}" \
+  "$PROJECT_TMP_DIR/rust/release/{project_name}-linux-amd64"
 ```
 
 ## Project Layout
@@ -868,7 +873,7 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 - Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-windows-arm64.exe`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64` (subset acceptable only when IDEA.md narrows platform scope)
 - A static-linkage verification step is part of release: `ldd` / `otool -L` / `dumpbin /dependents` output is captured and checked against an allowlist (kernel vDSO, Apple system frameworks, Windows kernel32/user32 etc.) — anything outside the allowlist fails the release
 - No companion files (no `.so`, `.dylib`, `.dll`, no asset bundles, no font directories) ship next to the binary
-- Include two aggregate checksum files covering every published artifact — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets; never per-artifact sidecar files
+- Include two aggregate checksum files covering every other published asset — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets; neither manifest is included in either list, and both use the same pre-captured asset list; never per-artifact sidecar files
 - Include release notes that describe actual changes
 - Include an SBOM (always — generated via `cargo-cyclonedx`; see PART 10 → "Suggested CI Steps" for the invocation, PART 11 → "Required Tooling" for the tool pin). Include provenance/attestation via `actions/attest-build-provenance` when the release platform supports it; always set `provenance: false` on `docker/build-push-action` steps
 - If GUI packaging exists (MSI, DMG, AppImage, deb, rpm, etc.), the package wraps the same single static binary plus desktop integration metadata; package metadata lives in `packaging/`
@@ -1153,8 +1158,8 @@ BUILD_EPOCH="$(date -u +%s)"
 ```makefile
 PROJECTNAME := {project_name}
 PROJECTORG  := {project_org}
-BINDIR      := binaries
-RELDIR      := releases
+BINDIR      = $(PROJECT_TMP_DIR)/rust/bin
+RELDIR      = $(PROJECT_TMP_DIR)/rust/release
 TARGET      ?= x86_64-unknown-linux-musl
 
 # Local builds only: VERSION env (user override, AI never sets it) > non-empty release.txt > devel rule (short commit id, "devel" outside git)
@@ -1165,8 +1170,12 @@ BUILD_EPOCH := $(shell date -u +%s)
 # Derived from BUILD_EPOCH - used only for the Docker OCI created annotation; never passed to cargo
 BUILD_DATE  := $(shell date -u -d @$(BUILD_EPOCH) +"%Y-%m-%dT%H:%M:%SZ")
 
-CARGO_CACHE ?= $(HOME)/.cargo/registry
-CARGO_GIT   ?= $(HOME)/.cargo/git
+INTERNAL_NAME ?= $(PROJECTNAME)
+TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
+PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
+CARGO_CACHE ?= $(PROJECT_TMP_DIR)/rust/cargo
+CARGO_GIT   ?= $(CARGO_CACHE)/git
+CARGO_TARGET ?= $(PROJECT_TMP_DIR)/rust/target
 
 DOCKER_MEM  ?= 4g
 DOCKER_CPUS ?= 2
@@ -1182,9 +1191,12 @@ CARGO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck
 	--name $(PROJECTNAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
-	-v $(CARGO_CACHE):/usr/local/cargo/registry \
-	-v $(CARGO_GIT):/usr/local/cargo/git \
+	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
+	-v $(CARGO_CACHE):/usr/local/cargo \
+	-v $(CARGO_TARGET):/app/target \
 	-w /app \
+	-e CARGO_HOME=/usr/local/cargo \
+	-e CARGO_TARGET_DIR=/app/target \
 	-e VERSION=$(VERSION) \
 	-e COMMIT_ID=$(COMMIT_ID) \
 	-e BUILD_EPOCH=$(BUILD_EPOCH) \
@@ -1198,14 +1210,15 @@ REGISTRY         ?= ghcr.io/$(PROJECTORG)/$(PROJECTNAME)
 .PHONY: build release docker test clean help
 
 build:
-	@mkdir -p $(BINDIR)
+	@mkdir -p $(BINDIR) $(CARGO_CACHE) $(CARGO_TARGET)
 	$(CARGO_DOCKER) cargo build --target $(TARGET)
-	@cp target/$(TARGET)/debug/$(PROJECTNAME) $(BINDIR)/$(PROJECTNAME)
+	@cp $(CARGO_TARGET)/$(TARGET)/debug/$(PROJECTNAME) $(BINDIR)/$(PROJECTNAME)
 
 test:
 	@$(CARGO_DOCKER) sh -c " \
-		mkdir -p \"\$${TMPDIR:-/tmp}/$(PROJECTORG)\" && \
-		COVDIR=\$$(mktemp -d \"\$${TMPDIR:-/tmp}/$(PROJECTORG)/$(PROJECTNAME)-XXXXXX\") && \
+		mkdir -p \"$(PROJECT_TMP_DIR)/runs\" && \
+		COVDIR=\$$(mktemp -d \"$(PROJECT_TMP_DIR)/runs/run-XXXXXX\") && \
+		trap 'rm -rf \"\$$COVDIR\"' EXIT && \
 		cargo tarpaulin --workspace --all-features --out Xml \
 			--output-dir \$$COVDIR --fail-under 60 && \
 		echo \"Tests complete - Coverage >= 60% required ✓\""
@@ -1226,7 +1239,7 @@ release:
 			aarch64-apple-darwin)       OUT=$(PROJECTNAME)-darwin-arm64 ;; \
 		esac; \
 		BIN=$(PROJECTNAME); case $$target in *windows*) BIN=$(PROJECTNAME).exe ;; esac; \
-		cp target/$$target/release/$$BIN $(RELDIR)/$$OUT; \
+		cp $(CARGO_TARGET)/$$target/release/$$BIN $(RELDIR)/$$OUT; \
 	done
 	@echo "$(VERSION)" > $(RELDIR)/version.txt
 	@cd $(RELDIR) && FILES="$$(ls)" && sha256sum $$FILES > sha256.txt && sha512sum $$FILES > sha512.txt
@@ -1402,16 +1415,17 @@ logging:
 | `--help` | `-h` | — | Show help and exit 0 |
 | `--version` | `-v` | — | Show version and exit 0 |
 | `--debug` | — | — | Enable debug output |
-| `--color` | — | `auto` (default) / `yes` / `no` | Color output — `auto`: TTY detect; `yes`: force on; `no`: force off and remove emojis |
+| `--color` | — | `auto` (default) / `yes` / `no` | ANSI output — `auto`: TTY detection; `yes`: force ANSI (including under `TERM=dumb`); `no`: disable ANSI and emojis |
 
 - `--color auto` and `--color=auto` (space and `=` forms) must both work — `clap` handles this natively; no extra parsing needed.
 - **No escalation** — `--help` and `--version` must never be gated behind privilege checks; never call `nix::unistd::getuid()` or any capability check before help/version output.
 
 ## Output Rules
 
-- Respect `NO_COLOR`
-- Respect `TERM=dumb`
-- Respect non-TTY stdout/stderr
+- Automatic ANSI color and emoji output requires stdout to be a TTY. A non-empty `NO_COLOR` disables automatic ANSI color and emoji output; explicit output settings may override `NO_COLOR` as defined below.
+- `--color=no` always disables ANSI color and emojis. `--color=yes` explicitly forces ANSI color and is the only override for `TERM=dumb`; it does not enable emojis or override other plain-output restrictions.
+- `TERM=dumb` disables automatic and configured color and all emoji output. Explicit `--color=yes` may force ANSI sequences, but configured color and emoji settings cannot override `TERM=dumb`.
+- Respect non-TTY stdout/stderr for automatic output; explicit output flags may force ANSI only.
 - Provide machine-readable output when the app advertises it (`--json`, `--plain`, etc.)
 - Help/version output must show the **actual invoked binary name**
 - **No escalation** — help at every level (main, subcommand, nested) must never call `sudo`, require root/admin, or check privilege state; exit immediately with the help text.
@@ -1436,7 +1450,7 @@ logging:
 
 ## NO_COLOR Support
 
-When `NO_COLOR` is set and non-empty, disable ANSI color output. If the TUI depends on richer formatting, fall back to CLI/plain output instead of forcing a degraded pseudo-TUI.
+When `NO_COLOR` is set and non-empty, disable automatic ANSI color and emoji output. Explicit `--color=yes` or configured `output.color: true` may override `NO_COLOR` for ANSI color. `TERM=dumb` still blocks configured color; only `--color=yes` overrides it. `--color=no` always wins. If the TUI depends on richer formatting, fall back to CLI/plain output instead of forcing a degraded pseudo-TUI.
 
 | Condition | GUI | TUI | CLI |
 |-----------|-----|-----|-----|
@@ -1451,37 +1465,35 @@ When `NO_COLOR` is set and non-empty, disable ANSI color output. If the TUI depe
 ```rust
 /// Return true if color output should be used
 pub fn color_enabled(force_color: Option<bool>) -> bool {
-    // 1. CLI flag overrides everything
+    if force_color == Some(false) {
+        return false;
+    }
+    // TERM=dumb blocks configured and automatic color; an explicit CLI yes is the sole override.
+    if std::env::var("TERM").map(|v| v == "dumb").unwrap_or(false) {
+        return force_color == Some(true);
+    }
     if let Some(forced) = force_color {
         return forced;
     }
-    // 2. Config file (if applicable)
     if let Some(cfg) = get_config() {
         if cfg.output.color_set {
             return cfg.output.color;
         }
     }
-    // 3. NO_COLOR env var (non-empty = disable)
     if std::env::var("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false) {
         return false;
     }
-    // 4. Auto-detect: TTY + TERM support
-    if !atty::is(atty::Stream::Stdout) {
-        return false;
-    }
-    if std::env::var("TERM").map(|v| v == "dumb").unwrap_or(false) {
-        return false;
-    }
-    true
+    atty::is(atty::Stream::Stdout)
 }
 ```
 
-CLI and TUI output MUST gate on `color_enabled(None)` — never a separate
-ad hoc `NO_COLOR` check. `ratatui`/`crossterm` do NOT auto-detect
-`NO_COLOR` — check `color_enabled(None)` before constructing styles and
-fall back to `Style::default()` (no `fg`/`bg`) when it returns `false`.
-Raw ANSI escapes in the CLI path are likewise not NO_COLOR-aware by
-themselves and must check `color_enabled()` explicitly.
+CLI and TUI output MUST gate on `color_enabled(force_color)`, where
+`force_color` is the parsed `--color=yes|no` override or `None` for `auto` —
+never a separate ad hoc `NO_COLOR` check. `ratatui`/`crossterm` do NOT
+auto-detect `NO_COLOR` — check the resolved `color_enabled` result before
+constructing styles and fall back to `Style::default()` (no `fg`/`bg`) when
+it returns `false`. Raw ANSI escapes in the CLI path must use the same
+resolved result.
 
 ## Theme System (GUI / TUI / CLI)
 
@@ -1499,7 +1511,7 @@ Rules:
 - The user's choice always wins over OS detection and persists across restarts.
 - `auto` resolves through OS theme detection (see "Theme detection") and re-resolves on live OS changes without a restart where the OS API supports it. Where no preference can be read (most terminals, BSD without a GUI), `auto` resolves to dark.
 - The mode is resolved once into a single `Theme` value that is passed down the UI tree. Widgets never read the OS theme and never hold color values themselves.
-- `NO_COLOR`, `TERM=dumb`, `--color no` or a non-TTY stream strip all color: output is plain text, the theme has no visual effect, and the `theme` setting is left untouched.
+- Automatic color is disabled by non-empty `NO_COLOR`, `TERM=dumb`, or non-TTY stdout. `--color=no` always disables color; `--color=yes` forces ANSI, including under `TERM=dumb`; configured `output.color: true` overrides `NO_COLOR` but not `TERM=dumb`. These output choices never change the stored `theme` setting.
 - Colors come only from the design tokens (`~/.claude/memory/ui_ux_conventions.md` → Design Token System) and only in the pre-checked token pairings (WCAG 2.1 AA, 4.5:1 minimum). The OS or toolkit high-contrast mode is honored where it exposes one.
 
 ### Theme struct (GUI and true-color TUI)
@@ -2225,7 +2237,7 @@ The `release` job already has `contents: write` to push assets — this covers t
 
 Tagged/manual releases should publish:
 - binaries/packages
-- aggregate `sha256.txt` and `sha512.txt` checksum files covering every asset
+- aggregate `sha256.txt` and `sha512.txt` manifests covering every other published asset; neither manifest is included in either list
 - release notes
 - SBOM (`CycloneDX` from `cargo-cyclonedx`; `SPDX JSON` is acceptable if a project chooses that format instead) — always
 - provenance / attestation — when the release platform supports it
@@ -2339,8 +2351,8 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 
 | Required | Rule |
 |----------|------|
-| **Source** | The exact origin: URL or publisher, version, and retrieval date |
-| **Terms** | The license or terms of use. They MUST allow redistribution inside a project released under the project's license, checked against the project license and its dependencies' licenses |
+| **Source and item-level license** | Record origin, author or publisher, version, license identifier and text/reference, retrieval date, and modifications for each independently licensed item (including each page in a multi-source corpus) |
+| **Terms** | Verify the license permits this exact copying, modification, packaging, and redistribution. Independent content may keep its own license when distributed separately; attribution alone does not grant permission |
 | **Attribution** | The notice the terms require (author, license, link, changes made) |
 | **Record** | In the project's third-party notices (`LICENSE.md`, "Third-Party Licenses") and on the attribution surface (`/server/about`, or the README when the project has no web page) |
 | **Per-record provenance** | When records come from several sources, every record or file carries a `source` key that names its entry in the third-party notices |
@@ -2381,18 +2393,21 @@ Compound SPDX expressions like `MIT OR Apache-2.0` (the most common dual-license
 
 | Denied | Reason |
 |--------|--------|
-| `GPL-2.0-*`, `GPL-3.0-*` | Strong copyleft; static linking forces the entire distributed binary to GPL, silently relicensing it away from MIT |
-| `AGPL-1.0-*`, `AGPL-3.0-*` | Strong copyleft + network-use clause; even non-distributed deployments incur source-release obligations |
-| `LGPL-2.0-*`, `LGPL-2.1-*`, `LGPL-3.0-*` | LGPL §6 under static linking requires shipping object files / a written relink offer alongside the binary, breaking the single-binary deliverable |
-| `SSPL-1.0` | Service-source copyleft; treated like AGPL for our purposes |
-| `Commons-Clause`, `BUSL-*`, `Elastic-2.0`, `Confluent-Community-*` | Source-available with commercial-use restrictions; not OSI-approved; incompatible with the "Free & open source" rule (PART 0 → "Licensing & Features") |
+| `GPL-2.0-*`, `GPL-3.0-*` | Strong copyleft may require a combined work to be distributed under GPL with corresponding source and required notices. Whether code forms a combined work depends on the facts and license; do not treat all bundled independent content as linked code |
+| `AGPL-1.0-*`, `AGPL-3.0-*` | For a covered modified or combined program, AGPL may require source access for users interacting with it over a network. It does not make every network service or independent bundled work subject to AGPL |
+| `LGPL-2.0-*`, `LGPL-2.1-*`, `LGPL-3.0-*` | LGPL can permit use with an independently licensed application when its conditions are met. Static linking generally requires a relinkable form of the application; dynamic linking and modifications have their own notice, source, and replacement conditions |
+| `SSPL-1.0` | Source-available terms impose service-related obligations; review its exact terms and do not treat it as an OSI-approved open-source license |
+| `Commons-Clause`, `BUSL-*`, `Elastic-2.0`, `Confluent-Community-*` | Source-available terms may restrict commercial use or distribution; not OSI-approved and incompatible with the "Free & open source" rule (PART 0 → "Licensing & Features") |
+| Unknown or unclassified license | Permission and conditions cannot be determined from attribution. Identify the actual license from an authoritative source or obtain written permission before use; never guess or override an unknown license without evidence |
+
+This denylist is the default gate for code dependencies. It does not automatically prohibit a separable manual, dataset, font, image, or other independent work distributed alongside the application under its own license. Record item-level provenance and license, preserve required notices, and verify that the license permits the actual copy, modifications, format, and distribution. If the work is adapted into or combined with project code, assess the resulting work under the applicable licenses before inclusion.
 
 ### IDEA.md Exception Path
 
 A project MAY use a denylisted crate only if **all** of:
 
 1. `IDEA.md` adds (or extends) the `**License exceptions:**` block under `## Business logic`, naming the crate, the upstream license, and the rationale (IDEA.md keeps exactly three top-level sections — this is a block, never a new `##` section)
-2. The exception explicitly accepts the consequence — e.g., "this binary is distributed under GPL-3.0; the project's MIT claim applies only to the source we author, not the published binary" — and `IDEA.md ## Project variables` adds (or updates) the variable `distribution_license` accordingly. `distribution_license` is an exception-only variable: it is not part of the required-keys list (see "IDEA.md Required Layout" → Project variables rules) and is present only in projects that have taken a license exception
+2. Record the actual licensing outcome. If the integration requires the combined application to be distributed under a copyleft license, `IDEA.md ## Project variables` adds or updates `distribution_license` and the release materials state that license. If the license permits the application code to remain MIT while the library or content stays separately licensed, record the separate terms and meet all relinking, replacement, source, notice, and other applicable conditions; do not claim the third-party work is MIT. `distribution_license` is needed only when the application distribution license changes.
 3. README, `LICENSE.md`, and any user-visible "About" surface are updated to reflect the actual distribution license, not just the source license
 4. `deny.toml` is updated with a scoped allow entry for the specific crate + version, not a blanket category unblock
 
@@ -2516,10 +2531,11 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] CLI works for non-interactive/scripted use
 - [ ] Privilege escalation is optional and explicit-request only
 - [ ] Config/data/cache/log paths use per-user defaults unless system scope was explicitly requested
+- [ ] One stable temp root is `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; build, test, and CI reuse the canonical Rust caches, and run-specific children are removed after use
 - [ ] All assets (fonts, icons, themes, default config, schemas, locales) are embedded at compile time
 - [ ] Dependencies are pure Rust where a viable pure-Rust crate exists (PART 5 → "Pure-Rust Library Stack"); each `*-sys` crate is justified in IDEA.md and statically linked
 - [ ] `cargo tree` was reviewed — no surprise transitive `*-sys` dependencies
-- [ ] No GPL / AGPL / LGPL / SSPL / BUSL / source-available dep was added without an IDEA.md `**License exceptions:**` entry and an updated `distribution_license` (PART 11 → "License Compliance")
+- [ ] Every copyleft or source-available code dependency has the required license review and scoped exception; `distribution_license` reflects the actual application distribution license only when that license changes (PART 11 → "License Compliance")
 - [ ] User-visible licenses surface exists: CLI `--licenses`, TUI "Licenses" entry, GUI "About → Open Source Licenses" — all reading the same embedded `LICENSE.md`
 - [ ] App runs end-to-end from the binary alone on an air-gapped machine — no first-run downloads
 - [ ] No plugin or runtime extension loading from disk unless IDEA.md defines a hardened plugin contract
@@ -2562,11 +2578,11 @@ itself reports a clean result. Invoke the `rust-lint` agent before running
 - [ ] CI version comes from the pushed tag (`v` stripped); only the Makefile reads `release.txt`
 - [ ] Official site comes from `site.txt` when present
 - [ ] Release notes match actual changes
-- [ ] Aggregate `sha256.txt` and `sha512.txt` checksum files covering every artifact are published as release assets
+- [ ] Aggregate `sha256.txt` and `sha512.txt` manifests are published as release assets, covering every other artifact and excluding both manifests from their lists
 - [ ] Each release artifact is a single statically linked binary — no companion `.so` / `.dylib` / `.dll` / asset bundle
 - [ ] Static-linkage check (`ldd` / `otool -L` / `dumpbin /dependents`) was run and recorded for every published target
 - [ ] `LICENSE.md` regenerated and committed if `Cargo.lock` changed; CI license-drift check is green
-- [ ] Distributed binary's actual license matches what README and "About" claim (no silent GPL/LGPL relicensing via a transitive crate)
+- [ ] Release materials accurately identify the project license and separately licensed components; required copyleft, source, relinking, replacement, and notice obligations are met
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with `-musl`/vendor/ABI tokens stripped
 - [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-windows-{amd64,arm64}.exe`, `{project_name}-darwin-{amd64,arm64}`)
 - [ ] SBOM generated via `cargo-cyclonedx` and published with the release; provenance/attestation included when the platform supports it
@@ -2582,7 +2598,7 @@ itself reports a clean result. Invoke the `rust-lint` agent before running
 - a proposed dependency would force a non-Rust source file into the build, dynamic linking into the release binary, or a runtime asset alongside the binary
 - a feature request implies shipping multiple files, an installer-only flow, or a first-run download
 - a proposed GUI toolkit only supports X11 or only supports Wayland — not both
-- a proposed dependency is GPL / AGPL / LGPL / SSPL / BUSL / source-available — flag the license-relicensing implication before adding (PART 11 → "License Compliance")
+- a proposed copyleft or source-available code dependency — review its exact integration and obligations before adding it; independently bundled content follows the item-level provenance and license rules (PART 11 → "License Compliance")
 
 ## Success Criteria
 
