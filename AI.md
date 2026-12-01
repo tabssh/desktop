@@ -330,8 +330,8 @@ Getting code correct on the first try is much harder than iterating with feedbac
 ## Commit workflow (required on every commit)
 
 1. `git status --porcelain` + `git diff --stat` — see exactly what changed.
-2. **Test gate** — the primary session runs `bash "$HOME/.codex/hooks/test-lint-run.sh" test -- make test`; it must pass before commit. Never skip it.
-3. **Lint gate** — the primary session runs the Commit-time lint gate command in the Quality Checklist through the test/lint wrapper. Fix every finding, including pre-existing findings, and rerun until the lint gate passes. A lint-agent report does not satisfy this gate.
+2. **Test gate** — the primary session runs `make test` (the Rust tests, run in Docker), through the project's configured gate runner if it has one; it must pass before commit. Never skip it.
+3. **Lint gate** — the primary session runs the Commit-time lint gate command in the Quality Checklist. Fix every finding, including pre-existing findings, and rerun until the lint gate passes. A lint-agent report does not satisfy this gate.
 4. Write `{dir}/.git/COMMIT_MESS` from that output — every changed or untracked file needs a `- path: change` bullet (a `- dir/: …` bullet covers the files beneath it); never from memory.
 5. **Doc-sync line** — for whichever of `IDEA.md` / `README.md` exists at the project root, add `- IDEA.md: updated (<what changed in Business Logic>)` or `- IDEA.md: N/A — no user-facing change` (the same for `README.md`); only Business Logic changes count as "updated".
 6. Re-read `COMMIT_MESS` against the diff; rewrite if anything is missing or wrong.
@@ -2571,11 +2571,10 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 
 All gates run inside the project Docker image — never on the host.
 
-**Commit-time lint gate:** the primary session runs the linter through the gate wrapper:
+**Commit-time lint gate:** the primary session runs the linter, through the project's configured gate runner if it has one:
 
 ```bash
-bash "$HOME/.codex/hooks/test-lint-run.sh" lint -- \
-  docker run --rm \
+docker run --rm \
     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
     -v "$PWD":/work -w /work casjaysdev/rust:latest \
     cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -3058,7 +3057,7 @@ daemon:
 | Rule | Detail |
 |------|--------|
 | **Disabled = no HTTP listener** | When `sidecar.enabled: false` (default), the daemon opens no HTTP socket at all |
-| **Same contract as the server specs** | When enabled, the sidecar serves `/server/healthz` and `/server/metrics[/{service}]` with the exact same JSON shape, status semantics, and per-service bearer-token auth defined by the API/SERVER specifications |
+| **Same contract as the server specs** | When enabled, the sidecar serves `/server/healthz` and `/server/metrics/{service}` for `prometheus`, `grafana`, and `loki` with the exact JSON shapes, status semantics, and per-service bearer-token auth defined by the API/SERVER specifications. The Loki route returns only local sink delivery status and never proxies Loki queries or log pushes |
 | **Loopback bind** | `127.0.0.1` by default; binding a non-loopback address requires explicit config |
 | **Never on protocol sockets** | Health/metrics never ride the protocol listeners — even when the daemon's protocol is HTTP itself, the sidecar is a separate listener |
 
@@ -3084,6 +3083,6 @@ daemon:
 - [ ] `--config-test` validates the config and exits 0/1
 - [ ] Privileged ports use bind-then-drop; the daemon never runs steady-state as root
 - [ ] IPv4+IPv6 listeners with IANA defaults, all configurable
-- [ ] Sidecar is OFF by default; when enabled it binds loopback and matches the server specs' healthz/metrics contract
+- [ ] Sidecar is OFF by default; when enabled it binds loopback and matches the server specs' healthz and `prometheus`, `grafana`, and `loki` metrics contracts
 - [ ] Transaction logs use the protocol's standard format; console is silent in normal operation
 - [ ] Interop smoke tests pass against real clients in Docker
