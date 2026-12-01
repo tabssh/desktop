@@ -330,8 +330,8 @@ Getting code correct on the first try is much harder than iterating with feedbac
 ## Commit workflow (required on every commit)
 
 1. `git status --porcelain` + `git diff --stat` — see exactly what changed.
-2. **Test gate** — `make test` (the Rust tests, run in Docker) must pass; never skip it to save time.
-3. **Lint gate** — the `rust-lint` Agent, spawned through the Agent tool (never a shell command). Only NEW findings block; pre-existing findings are logged to `TODO.AI.md` before moving on. Never commit with a failing test or a new lint violation.
+2. **Test gate** — the primary session runs `bash "$HOME/.codex/hooks/test-lint-run.sh" test -- make test`; it must pass before commit. Never skip it.
+3. **Lint gate** — the primary session runs the Commit-time lint gate command in the Quality Checklist through the test/lint wrapper. Fix every finding, including pre-existing findings, and rerun until the lint gate passes. A lint-agent report does not satisfy this gate.
 4. Write `{dir}/.git/COMMIT_MESS` from that output — every changed or untracked file needs a `- path: change` bullet (a `- dir/: …` bullet covers the files beneath it); never from memory.
 5. **Doc-sync line** — for whichever of `IDEA.md` / `README.md` exists at the project root, add `- IDEA.md: updated (<what changed in Business Logic>)` or `- IDEA.md: N/A — no user-facing change` (the same for `README.md`); only Business Logic changes count as "updated".
 6. Re-read `COMMIT_MESS` against the diff; rewrite if anything is missing or wrong.
@@ -345,7 +345,7 @@ Getting code correct on the first try is much harder than iterating with feedbac
 
 **Host execution (NEVER):** the project's own binary or app never runs on the host machine, not even for `--help`, `--version` or any other flag, and neither do its build and test toolchains. Everything runs in a container or a VM: builds and tests in the toolchain image, a desktop binary in a container with a virtual display (for example Xvfb) or in an Incus VM, an Android app in the emulator. The only commands run on the host are orchestration (`make`, `docker`, `incus`, `git`). A person installing the finished product on their own machine is the product's own install path, never AI or development work.
 
-**Definition of done:** a unit of work is done only when it is committed and pushed, never when files are merely edited. The main instance (an instance started as an agent included) reviews the full diff, runs the test and lint gates once, makes `TODO.AI.md` true, writes and re-reads `COMMIT_MESS`, runs `gitcommit` after the branch gate passes, and checks that the push succeeded and CI is green. A subagent's report is a hand-back: the main instance runs these steps right after it, without waiting for the user. It stops earlier ONLY for a failed branch gate, a gate or hook it cannot fix (reported with the check, its output and what was tried; a hook block is never bypassed automatically), a decision only the user can make (one specific question), an explicit wait or approval rule, or a destructive action needing confirmation, and it names the reason. It never ends at "edits finished" or with a message telling the user to commit.
+**Definition of done:** a unit of work is done only when it is committed and pushed, never when files are merely edited. The main instance (an instance started as an agent included) reviews the full diff, runs all project-defined local test and lint/quality gates for every unit of work before any commit, regardless of task type or files changed (CI filters and `[skip ci]` only affect provider workflows and never waive local gates), makes `TODO.AI.md` true, writes and re-reads `COMMIT_MESS`, runs `gitcommit` after the branch gate passes, and checks that the push succeeded and, if CI ran, that it is green (a filtered or skipped workflow never replaces the local gates). A subagent's report is a hand-back: the main instance runs these steps right after it, without waiting for the user. It stops earlier ONLY for a failed branch gate, a gate or hook it cannot fix (reported with the check, its output and what was tried; a hook block is never bypassed automatically), a decision only the user can make (one specific question), an explicit wait or approval rule, or a destructive action needing confirmation, and it names the reason. It never ends at "edits finished" or with a message telling the user to commit.
 
 **Who commits:** only the main session runs `gitcommit` or writes `COMMIT_MESS`. Agents and subagents never commit or push, never write `COMMIT_MESS`, and never run `make`, tests, lint or any gate — they edit their scoped files and report back; the main session reviews the full diff, runs the gates once and commits.
 
@@ -2571,11 +2571,18 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 
 All gates run inside the project Docker image — never on the host.
 
-**Commit-time lint gate:** running `cargo clippy` directly satisfies the quality bar
-shown here, but does NOT satisfy `gitcommit`'s pre-commit lint gate —
-`lint-agent-mark.sh` only records the gate as passed when the `rust-lint` agent
-itself reports a clean result. Invoke the `rust-lint` agent before running
-`gitcommit`; a raw `cargo clippy` invocation leaves the commit permanently blocked.
+**Commit-time lint gate:** the primary session runs the linter through the gate wrapper:
+
+```bash
+bash "$HOME/.codex/hooks/test-lint-run.sh" lint -- \
+  docker run --rm \
+    --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
+    -v "$PWD":/work -w /work casjaysdev/rust:latest \
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+```
+
+Do not delegate this gate: lint-agent reports do not count. Fix every finding and
+rerun the lint gate until it passes.
 
 - [ ] `cargo fmt --all --check` (Docker-wrapped)
 - [ ] `cargo clippy --workspace --all-targets --all-features -- -D warnings` (Docker-wrapped)
