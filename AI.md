@@ -212,7 +212,7 @@ The deliverable for each supported target is **one statically linked binary** th
 - No `glibc` runtime dependency on Linux release artifacts — musl by default. BSD release artifacts use the platform's native libc and are statically linked where the platform allows.
 - No third-party `.so` / `.dylib` / `.dll` shipped alongside the binary
 - No `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, or wrapper-script tricks to find runtime libs
-- `cargo build --release` inside the Docker image MUST produce a binary that passes a "no unexpected dynamic deps" check (`ldd`, `otool -L`, `dumpbin /dependents`) appropriate to the target
+- `cargo --config .cargo/release-paths.toml build --release` inside the Docker image MUST produce a binary that passes a "no unexpected dynamic deps" check (`ldd`, `otool -L`, `dumpbin /dependents`) appropriate to the target
 - X11 and Wayland are runtime-discovered display sockets, not link-time dependencies — see "X11 AND Wayland Are Both Required"
 - Plugin systems, `dlopen` of arbitrary user code, and runtime extension loading from disk are forbidden unless IDEA.md explicitly defines a hardened plugin contract
 
@@ -723,7 +723,7 @@ This list is not exhaustive; treat it as the starting point. When introducing a 
 | `cargo clippy -- -D warnings` | Lint enforcement |
 | `cargo test --lib --no-fail-fast` | Test suite |
 | `cargo build` | Debug build |
-| `cargo build --release` | Release build |
+| `cargo --config .cargo/release-paths.toml build --release` | Release build |
 | `cargo doc --workspace --no-deps` | Documentation build |
 | `cargo run -- [args]` | Execution (in container; with X11/Wayland forwarding if GUI) |
 | `cargo install --path .` | In-container install for packaging/CLI testing |
@@ -742,7 +742,7 @@ $(CARGO_DOCKER) cargo test --workspace --all-features
 
 # Release build (local output stays under the project temp root)
 $(CARGO_DOCKER) \
-  sh -c "mkdir -p \"$PROJECT_TMP_DIR/rust/release\" && cargo build --release --target x86_64-unknown-linux-musl && \
+  sh -c "mkdir -p \"$PROJECT_TMP_DIR/rust/release\" && cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl && \
     cp target/x86_64-unknown-linux-musl/release/{project_name} \
       \"$PROJECT_TMP_DIR/rust/release/{project_name}-linux-amd64\""
 
@@ -761,9 +761,22 @@ Bare `cargo …` invocations on the host are forbidden by PART 0 → "No Host To
 Use the stable project root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; do not add a random suffix to the root. The Makefile sets `PROJECT_TMP_DIR` to this path, reuses `$PROJECT_TMP_DIR/rust/cargo` and `$PROJECT_TMP_DIR/rust/target` for Cargo state, and writes local binaries and release outputs to `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/`. Put disposable test data and coverage under `$PROJECT_TMP_DIR/runs/{run-id}/`, then remove that run directory when the command ends. At least weekly, prune only run directories older than 7 days after confirming no process or container uses them; at least monthly, inspect cache/output sizes. `cargo clean` removes this project's target artifacts; Cargo manages its registry cache automatically on supported versions. Never create per-run cache copies or generated output in the checkout. CI may use its ephemeral workspace for uploaded release artifacts.
 
 - **Pure Rust by default** — every dependency is pure Rust unless a specific exception is documented in `IDEA.md` and the C code is statically linked into the final binary (PART 0 → "Rust-Only Application")
-- Release builds use `cargo build --release` against a static target (e.g., `--target x86_64-unknown-linux-musl`) inside the Docker image
+- Release builds use `cargo --config .cargo/release-paths.toml build --release` against a static target (e.g., `--target x86_64-unknown-linux-musl`) inside the Docker image
+- Every release, Dockerfile, and CI artifact build MUST pass the release-only path-remapping config before `build` or `zigbuild`; it remaps absolute and relative source paths while Cargo merges matching target-specific rustflags. Debug and test builds omit this config. Do not use the `RUSTFLAGS` environment variable for release remapping because it overrides configured target flags.
+
+Required `.cargo/release-paths.toml` (release builds only):
+
+```toml
+[target.'cfg(all())']
+rustflags = [
+  "--remap-path-prefix=/app=/workspace/project",
+  "--remap-path-prefix=/work=/workspace/project",
+  "--remap-path-prefix=src/=/workspace/project/src",
+  "--remap-path-prefix=./=/workspace/project/",
+]
+```
 - The final artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary")
-- Use `RUSTFLAGS="-C target-feature=+crt-static"` for Windows GNU targets (`x86_64-pc-windows-gnu`, `aarch64-pc-windows-gnullvm`) — the image has no MSVC toolchain, so `*-pc-windows-msvc` is not an option; use musl targets for Linux; for BSDs, use the platform's native target triple and statically link where the platform allows
+- Keep static-link rustflags in `.cargo/config.toml`; Cargo `--config` release path remapping is merged with those target-specific entries. Do not set `RUSTFLAGS` because it overrides configured rustflags. The image has no MSVC toolchain, so `*-pc-windows-msvc` is not an option; use musl targets for Linux; for BSDs, use the platform's native target triple and statically link where the platform allows
 - All runtime assets are embedded at compile time; the repo's `assets/` directory is build-time input only (PART 0 → "Self-Contained Assets")
 - A static-binary self-check runs as part of CI (`ldd` on Linux musl artifacts must show "not a dynamic executable" or only kernel-vDSO; `otool -L` on macOS must show only Apple-provided frameworks; `dumpbin /dependents` on Windows GNU/static-CRT builds must show no MinGW runtime DLLs)
 - If a workspace is used, keep one top-level `Cargo.toml` as the build entry point
@@ -794,6 +807,14 @@ rustflags = ["-C", "target-feature=+crt-static"]
 rustflags = ["-C", "target-feature=+crt-static"]
 ```
 
+**Release command pattern:** load `.cargo/release-paths.toml` with Cargo `--config` before `build` or `zigbuild`. Keep static-link settings in `.cargo/config.toml`; Cargo merges the release remapping with target-specific rustflags.
+
+```bash
+cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl
+```
+
+Use the same `--config` argument with `zigbuild` for cross-target release builds. Debug and test builds omit it.
+
 ## Build Metadata
 
 Build metadata (version, commit ID, build epoch, official site) is embedded at compile time by `build.rs`, which maps the `VERSION`, `COMMIT_ID` and `BUILD_EPOCH` build-environment variables (plus `site.txt`) to the `APP_*` constants `option_env!()` reads. The build date is never embedded — `build_date()` derives it from the embedded epoch at runtime (see PART 6 → "Build Metadata" for the full `build.rs` pattern and runtime constants).
@@ -807,7 +828,7 @@ BUILD_EPOCH="$(date -u +%s)"
 VERSION="${VERSION}" \
 COMMIT_ID="$(git rev-parse --short=7 HEAD)" \
 BUILD_EPOCH="${BUILD_EPOCH}" \
-CARGO_TARGET_DIR="$PROJECT_TMP_DIR/rust/target" cargo build --release --target x86_64-unknown-linux-musl
+CARGO_TARGET_DIR="$PROJECT_TMP_DIR/rust/target" cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl
 
 mkdir -p "$PROJECT_TMP_DIR/rust/release"
 cp "$PROJECT_TMP_DIR/rust/target/x86_64-unknown-linux-musl/release/{project_name}" \
@@ -824,7 +845,8 @@ deny.toml               # cargo-deny license/advisory/bans/sources policy
 about.toml              # cargo-about config (accepted-licenses allowlist)
 about.hbs               # cargo-about Handlebars template for the generated attribution section
 .cargo/
-└── config.toml         # static-linking rustflags per target
+├── config.toml         # static-linking rustflags per target
+└── release-paths.toml   # release-only source path remapping
 src/
 ├── main.rs
 ├── app/
@@ -995,9 +1017,9 @@ There is no opt-out. Unnamed or persistent build/test containers are a spec viol
 **Container discipline (keep usage low):**
 
 - Steps that belong together run in ONE container (`sh -c "a && b && c"`), never a container per step (format, then lint, then one package's tests)
-- The test gate (`make test`) runs ONCE per finished change set; a failure is fixed, then the full gate runs again
-- At most ONE toolchain container per repository at a time; sub-agents and forks never start containers
-- Every run is bounded: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)`, and a script or ad-hoc run does the same, so a hung step cannot hold a container for hours
+- The bounded routine test gate (`make test`) runs ONCE per finished change set and excludes load, stress and soak tests; `INCUS_TESTS=1` selects Incus checks only and never enables a soak. A failure is fixed, then the full gate runs again
+- At most ONE toolchain container for this project at a time; coordinate only within this repository. Independent repositories may run concurrently and must not wait on a host-wide make/container lock. Sub-agents and forks never start containers
+- Every routine container run is bounded: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)`. Long performance, stress and soak checks are explicit, manually started runs with their own documented resource and time limits; they are excluded from `make test` and its container
 - Any script that starts a container, sidecar, network or volume removes it in a `trap cleanup EXIT INT TERM` handler registered before the first one starts, so a failed or interrupted run leaves nothing behind
 - A leftover container is found with `docker ps -a --filter "name=^${PROJECT_NAME}-"` and removed by its exact name, never by pattern and never with `prune`
 - Before reporting a task done, that listing is empty
@@ -1046,7 +1068,7 @@ jobs:
           # Captured ONCE per job - every other time value derives from this
           BUILD_EPOCH=$(date -u +%s)
           echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
-      - run: cargo build --release
+      - run: cargo --config .cargo/release-paths.toml build --release
         env:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
 ```
@@ -1229,7 +1251,7 @@ release:
 	@rm -rf $(RELDIR)/*
 	@for target in $(TARGETS); do \
 		echo "Building $$target..."; \
-		$(CARGO_DOCKER) cargo build --release --target $$target || exit 1; \
+		$(CARGO_DOCKER) cargo --config .cargo/release-paths.toml build --release --target $$target || exit 1; \
 		case $$target in \
 			x86_64-unknown-linux-musl)  OUT=$(PROJECTNAME)-linux-amd64 ;; \
 			aarch64-unknown-linux-musl) OUT=$(PROJECTNAME)-linux-arm64 ;; \
@@ -1890,7 +1912,7 @@ Rust projects never have `build-toolchain.yml` — `casjaysdev/rust:latest` is m
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ci.yml` | push + pull_request + weekly schedule (security jobs only on schedule) | `cargo fmt --check`, `cargo clippy`, `cargo test`, coverage gate, `cargo build --release`, truffleHog secret scan, workflow-policy SHA check, `cargo audit`, Trivy image scan |
+| `ci.yml` | push + pull_request + weekly schedule (security jobs only on schedule) | `cargo fmt --check`, `cargo clippy`, `cargo test`, coverage gate, `cargo --config .cargo/release-paths.toml build --release`, truffleHog secret scan, workflow-policy SHA check, `cargo audit`, Trivy image scan |
 | `release.yml` | tag push (`v*`) + workflow_dispatch | Build statically linked artifacts for the supported target matrix, sign, upload to GitHub Releases, publish SBOM and checksums |
 
 In addition to the workflows, every repository ships:
@@ -2119,7 +2141,7 @@ for TARGET in x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
     -e VERSION="$VERSION" \
     -e BUILD_EPOCH="$BUILD_EPOCH" \
     -v "$PWD":/work -w /work "$PROJECT_IMAGE" \
-    cargo build --release --target "$TARGET"
+    cargo --config .cargo/release-paths.toml build --release --target "$TARGET"
 
   # Map triple → artifact name: x86_64-unknown-linux-musl → linux-amd64
   case "$TARGET" in
@@ -2508,7 +2530,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] If IDEA.md documents a `*-sys` exception requiring system dev libs at build time, only the minimum set needed by that crate is added to the image — by default the image carries no GUI-stack C dev libs (PART 0 → "Rust-Only Application")
 - [ ] X11 forwarding sample command is documented and works against a real Xorg/XWayland session
 - [ ] Wayland forwarding sample command is documented and works against a real Wayland compositor
-- [ ] `rust-toolchain.toml` pins the toolchain; `.cargo/config.toml` pins static-link rustflags
+- [ ] `rust-toolchain.toml` pins the toolchain; `.cargo/config.toml` pins static-link rustflags; `.cargo/release-paths.toml` remaps paths for release builds
 - [ ] `Cargo.toml` release profile uses `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `strip = true`, `panic = "abort"`
 - [ ] Repo has `assets/` (build-time source) and a Rust embedding module (`include_bytes!` / `rust-embed`) wiring it into the binary
 - [ ] No source files in any language other than Rust contribute to the binary (small Docker shell helpers excepted)
