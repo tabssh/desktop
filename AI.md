@@ -1199,7 +1199,8 @@ CARGO_CACHE ?= $(PROJECT_TMP_DIR)/rust/cargo
 CARGO_GIT   ?= $(CARGO_CACHE)/git
 CARGO_TARGET ?= $(PROJECT_TMP_DIR)/rust/target
 
-DOCKER_MEM  ?= 4g
+# 6g, not 4g: a full test run with the complete DNS provider validation is killed (exit 137) at 4g and passes at 6g
+DOCKER_MEM  ?= 6g
 DOCKER_CPUS ?= 2
 
 # CPU weight under contention (Docker's default is 1024): a build never starves the host's other work
