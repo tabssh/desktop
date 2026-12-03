@@ -1212,8 +1212,8 @@ CARGO_CACHE ?= $(PROJECT_TMP_DIR)/rust/cargo
 CARGO_GIT   ?= $(CARGO_CACHE)/git
 CARGO_TARGET ?= $(PROJECT_TMP_DIR)/rust/target
 
-# 6g, not 4g: a full test run with the complete DNS provider validation is killed (exit 137) at 4g and passes at 6g
-DOCKER_MEM  ?= 6g
+# 8g, not 4g or 6g: a full test run is killed (exit 137) at 4g; 6g was the earlier default and left no headroom beside the Go projects' vulnerability scan, so the limit is the same 8g in every template
+DOCKER_MEM  ?= 8g
 DOCKER_CPUS ?= 2
 
 # CPU weight under contention (Docker's default is 1024): a build never starves the host's other work
