@@ -1590,7 +1590,7 @@ pub struct StatusColors { pub fg: Color, pub bg: Color, pub border: Color }
 How each surface uses it:
 
 - **GUI:** the toolkit theme is built from the resolved `Theme`, never from the toolkit's own OS-driven default; the accent and the light/dark mode come from the resolved mode.
-- **Screen readers, GUI mode (interim rule):** a GUI toolkit without a platform accessibility adapter (UI Automation, AT-SPI2, NSAccessibility) cannot expose its widgets to a screen reader, so the GUI is never the only way to do anything: every GUI function also exists in the TUI and CLI modes, which work with screen readers as plain text, the help says so, and the GUI is never forced on a user. A toolkit that ships its adapters meets the full screen-reader requirement and this bullet is removed.
+- **Screen readers, GUI mode (interim rule):** a GUI toolkit without a platform accessibility adapter (UI Automation, AT-SPI2, NSAccessibility) cannot expose its widgets to a screen reader, so the GUI is never the only way to do anything: every GUI and TUI function also exists as a CLI command, whose plain line-oriented output is the screen-reader path (the full-screen TUI is not), the help says so, and the GUI is never forced on a user. A toolkit that ships its adapters meets the full screen-reader requirement and this bullet is removed.
 - **TUI:** true-color terminals (`COLORTERM` = `truecolor` or `24bit`) use the `Theme`; any other terminal uses the 16-color ANSI mapping below. Plain CLI output uses the ANSI mapping only.
 
 ## Color Palette (TUI/CLI)
