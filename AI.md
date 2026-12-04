@@ -1517,10 +1517,14 @@ When `NO_COLOR` is set and non-empty, disable all ANSI color and emoji output: p
 ```rust
 /// Return true if color output should be used
 pub fn color_enabled(force_color: Option<bool>) -> bool {
+    // A non-empty NO_COLOR disables all color; nothing overrides it.
+    if std::env::var("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false) {
+        return false;
+    }
     if force_color == Some(false) {
         return false;
     }
-    // TERM=dumb blocks configured and automatic color; an explicit CLI yes is the sole override.
+    // TERM=dumb blocks configured and automatic color; an explicit --color=on is the sole override.
     if std::env::var("TERM").map(|v| v == "dumb").unwrap_or(false) {
         return force_color == Some(true);
     }
@@ -1540,7 +1544,7 @@ pub fn color_enabled(force_color: Option<bool>) -> bool {
 ```
 
 CLI and TUI output MUST gate on `color_enabled(force_color)`, where
-`force_color` is the parsed `--color=on|no` override or `None` for `auto` —
+`force_color` is the parsed `--color=on|off` override or `None` for `auto` —
 never a separate ad hoc `NO_COLOR` check. `ratatui`/`crossterm` do NOT
 auto-detect `NO_COLOR` — check the resolved `color_enabled` result before
 constructing styles and fall back to `Style::default()` (no `fg`/`bg`) when
