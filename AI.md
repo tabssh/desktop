@@ -1491,7 +1491,7 @@ logging:
 | **Durations** | Largest fitting unit, at most two units, correct singular/plural: <60 s → seconds · ≥60 s → minutes · ≥60 min → hours · ≥24 h → days | `1 second` · `45 seconds` · `3 minutes` · `2 minutes 5 seconds` · `2 hours` · `1 hour 30 minutes` · `3 days 4 hours` |
 | **Sizes** | 1024 boundaries, full unit names, singular/plural, at most one decimal (drop `.0`): bytes → kilobytes → megabytes → gigabytes → terabytes | `1 byte` · `512 bytes` · `1 kilobyte` · `2.5 megabytes` · `5 gigabytes` · `1.2 terabytes` |
 | **Counts** | Locale-aware thousands separators | `12,847` |
-| **Timestamps** | Display format `%B %d, %Y at %H:%M:%S %Z` (zero-padded day) | `January 05, 2026 at 14:03:07 UTC` |
+| **Timestamps** | Display format `%B %d, %Y at %H:%M:%S %Z` (zero-padded day) for English; another language uses its own locale layout, month names and digits (the same `format.datetime` contract as the server templates), in the local zone | `January 05, 2026 at 14:03:07 UTC` |
 
 | Rule | Detail |
 |------|--------|
