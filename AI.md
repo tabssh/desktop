@@ -1467,7 +1467,7 @@ logging:
 | `--help` | `-h` | — | Show help and exit 0 |
 | `--version` | `-v` | — | Show version and exit 0 |
 | `--debug` | — | — | Enable debug output |
-| `--color` | — | `auto` (default) / `yes` / `no` | ANSI output — `auto`: TTY detection; `yes`: force ANSI (including under `TERM=dumb`); `no`: disable ANSI and emojis |
+| `--color` | — | `auto` (default) / `on` / `off` (any truthy/falsey value) | ANSI output — `auto`: TTY detection; `on`: force ANSI (including under `TERM=dumb`, never under a non-empty `NO_COLOR`); `off`: disable ANSI and emojis |
 
 - `--color auto` and `--color=auto` (space and `=` forms) must both work — `clap` handles this natively; no extra parsing needed.
 - **No escalation** — `--help` and `--version` must never be gated behind privilege checks; never call `nix::unistd::getuid()` or any capability check before help/version output.
