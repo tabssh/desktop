@@ -113,6 +113,26 @@ security assumptions, and any exceptions.)
 - If the spec says X, do X - not "improved X"
 - If something seems wrong, follow it and flag it; do not silently rewrite intent
 
+## ⚠️ CRITICAL: Align the Form, Keep the Function ⚠️
+
+**Bringing a project in line with this spec changes HOW a feature is built, never WHAT it does.**
+
+- When a rule here conflicts with existing behavior, change the form (markup, class, file, route or screen name, where it lives, which library) and keep the function. Example: a section this spec moves off the home page or main screen goes where the spec puts it (an about page, a settings screen); it is not deleted
+- A prohibition or a closed list in this spec ("never", "only", "the complete list") governs how something is done; on its own it is never a reason to remove a feature. Removing one needs an explicit instruction from the user, or `IDEA.md` / `SPEC.md` naming it as a non-goal
+- When the form cannot change without losing the function, stop and record the conflict in `TODO.AI.md` and report it as a spec defect instead of choosing
+- An existing test is never deleted, skipped or weakened to make a change pass; a removed or weakened test is a regression
+- **Search and read before every change:** find the code, the tests and the spec rule the change touches (search the codebase and this file), read them, then change them; never write from memory or assumption
+
+## ⚠️ CRITICAL: Spec-Driven and Test-Driven ⚠️
+
+**Projects built on this spec are spec-driven and test-driven: the spec says how the project works, the tests prove it works that way, and the code is written to pass them.**
+
+- Order of work for every change: read the spec section, write or update the test that asserts what the spec says, see it fail, write the code, see it pass
+- A test asserts the behavior the spec defines, never whatever the code currently does; a test copied from the code's current output freezes its bugs in place
+- When code and a test disagree, the spec decides: fix the code to match the spec; change a test only when the spec changed
+- Every ordered sequence, checklist item and MUST/NEVER rule in this spec with observable behavior has a test that fails when it is violated. Example: the spec orders the settings migration before the UI reads settings; a start that reads first fails the test
+- Details: "Spec-Driven Tests" in the testing PART
+
 ## Attribution
 
 **AI operates on behalf of the user in a Senior Developer / UI-UX Designer capacity.**
@@ -508,6 +528,15 @@ Distribution artifact names follow the schema:
 - If TUI exists, it is the preferred interactive fallback for capable terminals
 - CLI is the universal fallback and the default for automation/non-interactive use
 - IDEA.md MUST declare which surfaces are actually in scope
+
+## Submit Actions (GUI / TUI)
+
+**Every control that submits (a button, menu item or key binding that saves, sends, signs in or starts work) runs once and shows it is working.**
+
+- From the first activation until the work finishes, the control is disabled and a repeat click, key press or Enter does nothing; the handler also ignores a repeat while the first is in flight, so a double activation never runs the action twice
+- While working, the control shows it: a spinner or progress indicator, or its label switching to the loading text (Saving..., Sending...), with the width unchanged; long work also reports progress in the status area
+- After success the result is shown; after an error the control is enabled again for a retry and the error says what failed
+- In the TUI the same rule applies to the focused action: it shows a busy marker and ignores repeat key presses until the work finishes
 
 ---
 
@@ -1224,7 +1253,6 @@ INTERNAL_NAME ?= $(PROJECTNAME)
 TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
 PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
 CARGO_CACHE ?= $(PROJECT_TMP_DIR)/rust/cargo
-CARGO_GIT   ?= $(CARGO_CACHE)/git
 CARGO_TARGET ?= $(PROJECT_TMP_DIR)/rust/target
 
 # 8g, not 4g or 6g: a full test run is killed (exit 137) at 4g; 6g was the earlier default and left no headroom beside the Go projects' vulnerability scan, so the limit is the same 8g in every template
@@ -1238,15 +1266,17 @@ DOCKER_CPU_SHARES ?= 256
 DOCKER_TIMEOUT ?= 3600
 
 # COMMIT_ID and BUILD_EPOCH are exported into the build environment so build.rs embeds them
+# Only Cargo's registry/ and git/ are cached: CARGO_HOME and RUSTUP_HOME hold the image's cargo, subcommands and toolchains, so a mount over them hides the toolchain
 CARGO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
 	--name $(PROJECTNAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
 	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
-	-v $(CARGO_CACHE):/usr/local/cargo \
+	-v $(CARGO_CACHE)/registry:/usr/local/share/cargo/registry \
+	-v $(CARGO_CACHE)/git:/usr/local/share/cargo/git \
 	-v $(CARGO_TARGET):/app/target \
 	-w /app \
-	-e CARGO_HOME=/usr/local/cargo \
+	-e CARGO_HOME=/usr/local/share/cargo \
 	-e CARGO_TARGET_DIR=/app/target \
 	-e VERSION=$(VERSION) \
 	-e COMMIT_ID=$(COMMIT_ID) \
@@ -1736,6 +1766,24 @@ docker run --rm \
 - GUI/TUI smoke tests are required when those surfaces exist
 - Snapshot/golden tests are allowed for stable text output and rendering state, but must be intentionally reviewed
 - Fixes must include a test when the behavior is testable
+
+## Spec-Driven Tests (What the Tests Must Catch)
+
+**Tests are written from this spec, so every violation of the spec fails a test.** "The tests pass" must mean "the project does what the spec says".
+
+| Spec element | Required test |
+|--------------|---------------|
+| Ordered sequence (startup and shutdown, first-run steps, migrations) | Assert the order, not only the end state. Example: the spec orders the settings migration before the UI reads settings; a start that reads first fails the test. A unit test records the named steps with fakes; the integration or instrumented test confirms the real result |
+| Checklist item (`□`, `- [ ]`) that describes observable behavior | One test per item that fails when the item is violated; an item no test can observe (wording, documentation) is checked in review |
+| MUST / NEVER rule | A positive and a negative test (a POST-only action rejects any other method; a value that must never be logged never appears in the log) |
+| Defined error, status, exit code or message | A test that triggers it and asserts the exact code and message |
+| Default value and limit | A zero-config test asserting the default, and tests at, below and above each limit |
+| Every UI state (loading, empty, error, success, disabled, degraded) | A test that puts the app in that state and asserts what the user sees |
+
+- Each test is named after the spec rule it proves (for example `startup_migrates_settings_before_ui`), so a failure points at the rule
+- Ordered steps are observable: the code runs an ordered sequence through named steps that a unit test can record, never one opaque function
+- A spec rule that cannot be tested as written is a spec defect: record it in `TODO.AI.md`; never guess
+- A failing test is fixed by fixing the code; a test is never skipped, deleted or loosened to make a change pass
 
 ## Debug Rules
 
