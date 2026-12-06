@@ -538,6 +538,22 @@ Distribution artifact names follow the schema:
 - After success the result is shown; after an error the control is enabled again for a retry and the error says what failed
 - In the TUI the same rule applies to the focused action: it shows a busy marker and ignores repeat key presses until the work finishes
 
+## UI/UX When a Detail Is Not Defined
+
+**This specification defines the application's UI rules; no project spells out every screen. When a UI detail is not defined, do not ask and do not invent a new style: find the closest thing this specification already defines, follow it as the example, and stay consistent with the application's own existing screens.** Asking covers behavior and data (what a feature does, what it shows, who may use it); how a screen looks and behaves is decided from this table.
+
+| When you need… | Model it on |
+|---|---|
+| Which surface (GUI, TUI or CLI) | "GUI/TUI/CLI Capability Rule" |
+| A button or action that does work | "Submit Actions (GUI / TUI)" |
+| Text output, numbers, dates, sizes | "Output Rules", "Human-Readable Values (User-Facing Output)", "NO_COLOR Support" |
+| Colors and theming | "Theme System (GUI / TUI / CLI)", "Color Palette (TUI/CLI)" |
+| A visual element or widget | "Reuse Before Creating" |
+
+**When nothing similar exists,** decide in this order: (1) the project's own existing screens and components, (2) the closest pattern in the table above, (3) the platform's interface guidelines (the GNOME Human Interface Guidelines on Linux, Apple's Human Interface Guidelines on macOS, Microsoft's Windows app design guidance on Windows) and, for the TUI, the conventions of well-made terminal tools, (4) the user's main task first and most prominent, content before chrome, no decorative block, (5) every state handled (loading, empty, error, success). Accessibility (keyboard operation, readable contrast, the CLI as the screen-reader path), NO_COLOR and the theme tokens are never traded away.
+
+**Ask only product questions** (what a feature does, which data it shows, who may use it). Never ask about spacing, placement, wording style or which component to use: decide, and turn a new pattern that will repeat into a reusable component.
+
 ---
 
 # PART 3: RUNTIME MODE SELECTION
