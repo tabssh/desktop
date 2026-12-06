@@ -172,7 +172,7 @@ security assumptions, and any exceptions.)
 | **Never loosens** | A global file never relaxes a requirement of the specification, never permits what the specification forbids and never turns a required step into an optional one. A global "ask first" or "never do X" does not cancel work the specification requires |
 | **Remembered preferences** | A preference carried in a tool's memory, a cache or an earlier session ("last time we did it this way") is a global rule and follows the same order. It is re-checked at the moments listed in "Always Work From the Newest Spec Files" |
 | **Not overridden** | The user's own instructions in the current conversation, and the confirmation a tool asks before a destructive action. Those come from the user, not from a global file |
-| **Loaders** | A project's loader files (`CLAUDE.md`, `AGENTS.md` and any tool-specific equivalent) only point to `AI.md`; they never restate or override it |
+| **Loaders** | A project's loader files (`CLAUDE.md`, `AGENTS.md` and any tool-specific equivalent) point to `AI.md` and carry at most the short critical-rules summary of this file's loader template; that summary repeats `AI.md`, never overrides, loosens or adds to it, and where the two differ `AI.md` wins and the loader is refreshed |
 | **Reporting** | A global rule found to contradict the specification is not followed, and the global file is never edited from a project session. When the global rule is wrong for projects in general, say so to the user in one line |
 
 ## ⚠️ CRITICAL: Always Work From the Newest Spec Files
@@ -742,7 +742,7 @@ This is the recommended starting point for satisfying common application needs w
 | CLI parsing | `clap` (no system deps), `argh`, `lexopt` | — |
 | Logging / tracing | `tracing` + `tracing-subscriber`, `log` + `env_logger` | — |
 | Error handling | `thiserror`, `anyhow`, `eyre` | — |
-| Date / time | `time`, `jiff`, `chrono` | — |
+| Date / time | `jiff`, `time` | `chrono` (unmaintained, RUSTSEC-2026-0543: `cargo audit` fails) |
 | Locale / i18n | `icu4x` (pure-Rust ICU rewrite) | system ICU via `icu-sys` |
 | Filesystem watching | `notify` (pure-Rust backends), `walkdir` | — |
 | Config files | `figment`, `config`, `confy` | — |
@@ -1377,7 +1377,7 @@ fn main() {
 }
 ```
 
-**Example runtime constants** (`build_date()` uses `chrono` — an approved pure-Rust date/time crate, PART 5 → "Pure-Rust Library Stack"; add `chrono = "0.4"` to `[dependencies]`):
+**Example runtime constants** (`build_date()` uses `jiff` — an approved pure-Rust date/time crate, PART 5 → "Pure-Rust Library Stack"; add `jiff = "1"` to `[dependencies]`):
 ```rust
 pub const VERSION: &str = option_env!("APP_VERSION").unwrap_or("devel");
 pub const OFFICIAL_SITE: &str = option_env!("APP_OFFICIAL_SITE").unwrap_or("");
@@ -1387,9 +1387,9 @@ pub const BUILD_EPOCH: &str = option_env!("APP_BUILD_EPOCH").unwrap_or("0");
 // Build date derived from BUILD_EPOCH (RFC 3339 UTC); "N/A" when unset
 pub fn build_date() -> String {
     match BUILD_EPOCH.parse::<i64>() {
-        Ok(n) if n > 0 => chrono::DateTime::from_timestamp(n, 0)
-            .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
-            .unwrap_or_else(|| "N/A".into()),
+        Ok(n) if n > 0 => jiff::Timestamp::from_second(n)
+            .map(|t| t.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
+            .unwrap_or_else(|_| "N/A".into()),
         _ => "N/A".into(),
     }
 }
