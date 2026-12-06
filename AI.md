@@ -252,8 +252,7 @@ The deliverable for each supported target is **one statically linked binary** th
 | `x86_64-unknown-linux-musl` | fully static (musl libc) | Default Linux release target |
 | `aarch64-unknown-linux-musl` | fully static (musl libc) | Default ARM64 Linux release target |
 | `x86_64-unknown-freebsd` / `x86_64-unknown-netbsd` / `x86_64-unknown-openbsd` (and aarch64 equivalents) | native BSD libc, statically linked where the platform supports it | BSD targets use the platform's own libc — they are NOT musl; opt-in per IDEA.md |
-| `x86_64-pc-windows-gnu` | static CRT via `-C target-feature=+crt-static` | Single `.exe`; `casjaysdev/rust:latest` does not ship an MSVC toolchain — `*-pc-windows-msvc` is NOT buildable, use `-gnu`/`-gnullvm` |
-| `aarch64-pc-windows-gnullvm` | static CRT via `-C target-feature=+crt-static` | Single `.exe`; no MSVC toolchain in the image — use `-gnullvm`, not `-msvc` |
+| `x86_64-pc-windows-gnu` | static CRT via `-C target-feature=+crt-static` | Single `.exe`; `casjaysdev/rust:latest` does not ship an MSVC toolchain — `*-pc-windows-msvc` is NOT buildable, use `-gnu` |
 | `x86_64-apple-darwin` / `aarch64-apple-darwin` | system frameworks only (Apple does not allow static libSystem) | "Static" here means: no third-party dynamic libraries; only Apple-provided frameworks resolved at runtime |
 
 **Rules:**
@@ -499,7 +498,7 @@ Distribution artifact names follow the schema:
 - Strip the `-musl` libc suffix from the artifact name. `x86_64-unknown-linux-musl` → `linux-amd64`, NOT `linux-amd64-musl`. Static linkage is the project default (PART 0 → "Single Static Binary"), so calling it out in the filename is redundant.
 - Strip the vendor token (`unknown`, `pc`, `apple`) from the artifact name.
 - Strip the ABI token (`gnu`, `msvc`, `eabihf`, …) from the artifact name unless multiple ABIs of the same `{platform}-{arch}` ship in the same release; in that rare case append `-{abi}` after `{arch}`.
-- `apple-darwin` maps to `darwin`. `pc-windows-gnu` / `pc-windows-gnullvm` maps to `windows`. `unknown-linux-musl` maps to `linux`. `x86_64` maps to `amd64`; `aarch64` maps to `arm64` — artifact names use Go-style OS/arch terms so Go and Rust releases are named identically.
+- `apple-darwin` maps to `darwin`. `pc-windows-gnu` maps to `windows`. `unknown-linux-musl` maps to `linux`. `x86_64` maps to `amd64`; `aarch64` maps to `arm64` — artifact names use Go-style OS/arch terms so Go and Rust releases are named identically.
 
 **Worked examples:**
 
@@ -509,7 +508,6 @@ Distribution artifact names follow the schema:
 | `aarch64-unknown-linux-musl` | `{project_name}-linux-arm64` |
 | `armv7-unknown-linux-musleabihf` | `{project_name}-linux-armv7` |
 | `x86_64-pc-windows-gnu` | `{project_name}-windows-amd64.exe` |
-| `aarch64-pc-windows-gnullvm` | `{project_name}-windows-arm64.exe` |
 | `x86_64-apple-darwin` | `{project_name}-darwin-amd64` |
 | `aarch64-apple-darwin` | `{project_name}-darwin-arm64` |
 | `x86_64-unknown-freebsd` | `{project_name}-freebsd-amd64` |
@@ -734,7 +732,7 @@ Prefer platform-standard user directories:
 |------|-------------|
 | Rust edition | Use the current stable Rust edition declared in `Cargo.toml` |
 | Toolchain channel | Stable by default; toolchain version pinned in `rust-toolchain.toml` |
-| Targets | Static targets pre-installed in the Docker image: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, Windows GNU targets (`x86_64-pc-windows-gnu`, `aarch64-pc-windows-gnullvm`) with `+crt-static` — the image ships no MSVC toolchain, so `*-pc-windows-msvc` is NOT buildable — Apple Silicon + x86_64 macOS. `x86_64-unknown-freebsd` is pre-installed; other BSD targets (`netbsd`, `openbsd`, aarch64 equivalents) are opt-in via `rustup target add` when IDEA.md declares them in scope (PART 0 → "Single Static Binary") |
+| Targets | Static targets pre-installed in the Docker image: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, the Windows GNU target `x86_64-pc-windows-gnu` with `+crt-static` (`aarch64-pc-windows-gnullvm` is in the image but paused: it does not link yet, `dockersrc/rust/TODO.AI.md`) — the image ships no MSVC toolchain, so `*-pc-windows-msvc` is NOT buildable — Apple Silicon + x86_64 macOS. `x86_64-unknown-freebsd` is pre-installed; other BSD targets (`netbsd`, `openbsd`, aarch64 equivalents) are opt-in via `rustup target add` when IDEA.md declares them in scope (PART 0 → "Single Static Binary") |
 | Formatting | `rustfmt` is required; default `max_width = 100` — do not override without a `rustfmt.toml` |
 | Linting | `clippy` is required |
 | Testing | `cargo test` is required |
@@ -827,6 +825,8 @@ docker compose run --rm gui cargo run -- --ui gui
 
 Bare `cargo …` invocations on the host are forbidden by PART 0 → "No Host Toolchain or Binary Execution."
 
+**Test host and static linking.** The image's host is `x86_64-unknown-linux-musl`, and a static-linked host cannot build proc-macro crates (Cargo stops with "cannot produce proc-macro for `...` as the target `x86_64-unknown-linux-musl` does not support these crate types"). `+crt-static` therefore lives only in `.cargo/release-paths.toml`, read only by the release build that names `--target`; `cargo test`, `cargo clippy` and `cargo llvm-cov` never pass that file and set no static flag in `RUSTFLAGS`, `[build] rustflags` or an unconditional `[target.*]` entry. Verified in the image: a crate using `askama` tests green with no flag, and fails with the error above under `RUSTFLAGS="-C target-feature=+crt-static"`.
+
 ## Build Rules
 
 ### Local caches and outputs
@@ -876,8 +876,6 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [target.x86_64-pc-windows-gnu]
 rustflags = ["-C", "target-feature=+crt-static"]
 
-[target.aarch64-pc-windows-gnullvm]
-rustflags = ["-C", "target-feature=+crt-static"]
 ```
 
 **Release command pattern:** load `.cargo/release-paths.toml` with Cargo `--config` before `build` or `zigbuild`. Keep static-link settings in `.cargo/config.toml`; Cargo merges the release remapping with target-specific rustflags.
@@ -965,7 +963,7 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 ## Release Artifacts
 
 - Primary binary follows the naming schema `{project_name}-{platform}-{arch}{.ext}` defined in PART 2 → "Binary Model" — single statically linked file, `-musl`/vendor/ABI tokens stripped
-- Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-windows-arm64.exe`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64` (subset acceptable only when IDEA.md narrows platform scope)
+- Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64` (subset acceptable only when IDEA.md narrows platform scope)
 - A static-linkage verification step is part of release: `ldd` / `otool -L` / `dumpbin /dependents` output is captured and checked against an allowlist (kernel vDSO, Apple system frameworks, Windows kernel32/user32 etc.) — anything outside the allowlist fails the release
 - No companion files (no `.so`, `.dylib`, `.dll`, no asset bundles, no font directories) ship next to the binary
 - Include two aggregate checksum files covering every other published asset — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets; neither manifest is included in either list, and both use the same pre-captured asset list; never per-artifact sidecar files
@@ -1299,7 +1297,7 @@ CARGO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck
 	-e BUILD_EPOCH=$(BUILD_EPOCH) \
 	casjaysdev/rust:latest
 
-TARGETS          ?= x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm x86_64-apple-darwin aarch64-apple-darwin
+TARGETS          ?= x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu x86_64-apple-darwin aarch64-apple-darwin
 DOCKER_PLATFORMS ?= linux/amd64,linux/arm64
 # {project_org}/{internal_name}, lowercased: an OCI repository component must be lowercase
 REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
@@ -1332,7 +1330,6 @@ release:
 			x86_64-unknown-linux-musl)  OUT=$(PROJECTNAME)-linux-amd64 ;; \
 			aarch64-unknown-linux-musl) OUT=$(PROJECTNAME)-linux-arm64 ;; \
 			x86_64-pc-windows-gnu)      OUT=$(PROJECTNAME)-windows-amd64.exe ;; \
-			aarch64-pc-windows-gnullvm) OUT=$(PROJECTNAME)-windows-arm64.exe ;; \
 			x86_64-apple-darwin)        OUT=$(PROJECTNAME)-darwin-amd64 ;; \
 			aarch64-apple-darwin)       OUT=$(PROJECTNAME)-darwin-arm64 ;; \
 		esac; \
@@ -2233,7 +2230,7 @@ diff LICENSE.committed-generated.md LICENSE.generated.md
 # is renamed to {project_name}-{platform}-{arch}{.ext} with -musl / vendor / ABI
 # tokens stripped (see PART 2 → "Binary Model").
 for TARGET in x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
-              x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm \
+              x86_64-pc-windows-gnu \
               x86_64-apple-darwin aarch64-apple-darwin; do
   docker run --rm \
     --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
@@ -2247,7 +2244,6 @@ for TARGET in x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
     x86_64-unknown-linux-musl)     ARTIFACT="{project_name}-linux-amd64" ;;
     aarch64-unknown-linux-musl)    ARTIFACT="{project_name}-linux-arm64" ;;
     x86_64-pc-windows-gnu)         ARTIFACT="{project_name}-windows-amd64.exe" ;;
-    aarch64-pc-windows-gnullvm)    ARTIFACT="{project_name}-windows-arm64.exe" ;;
     x86_64-apple-darwin)           ARTIFACT="{project_name}-darwin-amd64" ;;
     aarch64-apple-darwin)          ARTIFACT="{project_name}-darwin-arm64" ;;
   esac
@@ -2711,7 +2707,7 @@ rerun the lint gate until it passes.
 - [ ] `LICENSE.md` regenerated and committed if `Cargo.lock` changed; CI license-drift check is green
 - [ ] Release materials accurately identify the project license and separately licensed components; required copyleft, source, relinking, replacement, and notice obligations are met
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with `-musl`/vendor/ABI tokens stripped
-- [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-windows-{amd64,arm64}.exe`, `{project_name}-darwin-{amd64,arm64}`)
+- [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-windows-amd64.exe`, `{project_name}-darwin-{amd64,arm64}`)
 - [ ] SBOM generated via `cargo-cyclonedx` and published with the release; provenance/attestation included when the platform supports it
 - [ ] Packaging metadata matches supported GUI/TUI/CLI surfaces
 
