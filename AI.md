@@ -1078,7 +1078,7 @@ docker run --rm \
 
 `PROJECT_NAME` and `PROJECT_IMAGE` are shell variables set once (e.g., in the Makefile or the calling script) before any of the `docker run` examples below — `PROJECT_NAME` resolves to the project's `{project_name}` and `PROJECT_IMAGE` to the toolchain image selected under PART 5 (normally `casjaysdev/rust:latest`).
 
-- `--rm` — self-remove on exit (no orphaned containers)
+- `--rm` — self-remove on exit (no orphaned containers, and the container's anonymous volumes go with it)
 - `--no-healthcheck` — on toolchain and one-shot runs, so the image's service `HEALTHCHECK` never polls them
 - `-it` — ONLY for an interactive run with a real TTY (log streaming, signal handling); batch, script and CI runs never use it, because `docker run -it` fails without a TTY
 - `--name "${PROJECT_NAME}-XXXX"` — traceable name; `XXXX` is the 8-char lowercase-alphanumeric random suffix produced by `head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8` (Makefile form: `$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)`)
@@ -1092,7 +1092,7 @@ There is no opt-out. Unnamed or persistent build/test containers are a spec viol
 - At most ONE toolchain container for this project at a time; coordinate only within this repository. Independent repositories may run concurrently and must not wait on a host-wide make/container lock. Sub-agents and forks never start containers
 - Every routine container run is bounded: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)`. Long performance, stress and soak checks are explicit, manually started runs with their own documented resource and time limits; they are excluded from `make test` and its container
 - Any script that starts a container, sidecar, network or volume removes it in a `trap cleanup EXIT INT TERM` handler registered before the first one starts, so a failed or interrupted run leaves nothing behind
-- A leftover container is found with `docker ps -a --filter "name=^${PROJECT_NAME}-"` and removed by its exact name, never by pattern and never with `prune`
+- A leftover container is found with `docker ps -a --filter "name=^${PROJECT_NAME}-"` and removed by its exact name with `docker rm -v` (the `-v` removes its anonymous volumes; a plain `docker rm` leaks them, and an image with a `VOLUME` line, such as the toolchain images, creates one per `docker run`), never by pattern and never with `prune`
 - Before reporting a task done, that listing is empty
 
 ### Portability Rule
