@@ -878,10 +878,12 @@ rustflags = ["-C", "target-feature=+crt-static"]
 
 ```
 
-**Release command pattern:** load `.cargo/release-paths.toml` with Cargo `--config` before `build` or `zigbuild`. Keep static-link settings in `.cargo/config.toml`; Cargo merges the release remapping with target-specific rustflags.
+**Release command pattern:** load `.cargo/release-paths.toml` with Cargo `--config` before `build` or `zigbuild`. Pass the static-link flag on that same release command as a second `--config "target.{triple}.rustflags=['-C','target-feature=+crt-static']"`, NEVER in `.cargo/config.toml`: on the musl toolchain host a `[target.x86_64-unknown-linux-musl]` entry there would also reach `cargo test`, `cargo clippy` and `cargo llvm-cov`, which run without `--target`; Cargo merges the release remapping with that target flag.
 
 ```bash
-cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl
+cargo --config .cargo/release-paths.toml \
+  --config "target.x86_64-unknown-linux-musl.rustflags=['-C','target-feature=+crt-static']" \
+  build --release --target x86_64-unknown-linux-musl
 ```
 
 Use the same `--config` argument with `zigbuild` for cross-target release builds. Debug and test builds omit it.
