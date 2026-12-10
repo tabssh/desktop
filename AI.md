@@ -1467,29 +1467,28 @@ Applications write `app.log` and `error.log` to the platform log directory. Rota
 ### Configuration
 
 ```yaml
-logging:
+log:
   # Global log level: debug, info, warn, error
   level: warn
+  # Rotation policy for every log
+  rotate: weekly,50MB
+  # Rotated files to keep
+  keep: none
 
-  # All log types share these options:
-  #   filename: name of log file
-  #   format: output format (text, json)
-  #   rotate: rotation policy
-  #   keep: retention policy
-  #   compress: compress rotated logs (only useful if keep > 0)
+  # Each log type (log.app, log.error) has these options:
+  #   file: name of log file
+  #   type: output format (text, json)
+  #   rotate: rotation policy of that log, overriding log.rotate
+  #   compress: compress rotated logs (only useful when keep is not none)
 
   app:
-    filename: app.log
-    format: text
-    rotate: weekly,50MB
-    keep: none
+    file: app.log
+    type: text
     compress: false
 
   error:
-    filename: error.log
-    format: text
-    rotate: weekly,50MB
-    keep: none
+    file: error.log
+    type: text
     compress: false
 ```
 
