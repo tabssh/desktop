@@ -1,4 +1,4 @@
-# {PROJECT_NAME} Specification
+# {PROJECT_NAME} RUST APPLICATION Specification
 
 **Name**: {project_name}
 
@@ -700,7 +700,7 @@ pub fn detect_ui_mode(env: &Env, caps: &Capabilities) -> UiMode {
 
 **Completion behavior (every generated script MUST):**
 - **Any position, any order.** Completion works at any cursor position and for command and flags in any order: `{project_name} {command} {flag} <tab>` and `{project_name} {flag} <tab> {command}` complete alike. The script reads the whole line typed so far, never only the previous word.
-- **Flag values.** After a flag that takes a value, `<tab>` offers that flag's values: `--shell` offers `completions` and `init`, `--ui` offers `gui`, `tui` and `cli`, `--output` offers `table`, `json` and `plain`, `--color` offers `auto` and the on/off forms. A flag whose value is a path offers files or directories.
+- **Flag values.** After a flag that takes a value, `<tab>` offers that flag's values: `--shell` offers `completions` and `init`, `--ui` offers `gui`, `tui` and `cli`, `--format` offers `table`, `json` and `plain`, `--color` offers `auto` and the on/off forms. A flag whose value is a path offers files or directories.
 - **Scoped to the command.** Once a command or subcommand is on the line, `<tab>` offers its own flags and values; the global flags stay available at every position.
 - **No repeats.** A flag already on the line is not offered again, unless the flag is repeatable.
 - **Dynamic values come from the binary.** Values that depend on state are asked of the binary at completion time and are never hardcoded in the script.
@@ -2079,7 +2079,7 @@ CI MUST fail on all providers when tests, coverage gates, secret scans, dependen
 
 ### Security Jobs in `ci.yml` Example (GitHub / Gitea / Forgejo)
 
-truffleHog is the mandatory secret scanner — **never** `gitleaks` (requires a commercial license for org repos). Trivy is the mandatory image scanner. Both pin to full commit SHAs. These jobs live in `ci.yml` and also run on the weekly schedule trigger.
+truffleHog is the mandatory secret scanner — **never** `gitleaks` for this repository scan (its action requires a commercial license for org repos); a feature that scans SUBMITTED source inside a build uses the scanner its SPEC.md pins, as a project component and never as this CI job. Trivy is the mandatory image scanner. Both pin to full commit SHAs. These jobs live in `ci.yml` and also run on the weekly schedule trigger.
 
 ```yaml
 name: CI
