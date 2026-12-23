@@ -873,6 +873,8 @@ Bare `cargo …` invocations on the host are forbidden by PART 0 → "No Host To
 
 Use the stable project root `${TMPDIR:-$HOME/.local/tmp}/{project_org}/{internal_name}/`; do not add a random suffix to the root. The Makefile sets `PROJECT_TMP_DIR` to this path, reuses `$PROJECT_TMP_DIR/rust/cargo` and `$PROJECT_TMP_DIR/rust/target` for Cargo state, and writes local binaries and release outputs to `$PROJECT_TMP_DIR/rust/bin/` and `$PROJECT_TMP_DIR/rust/release/`. Put disposable test data and coverage under `$PROJECT_TMP_DIR/runs/{run-id}/`, then remove that run directory when the command ends. At least weekly, prune only run directories older than 7 days after confirming no process or container uses them; at least monthly, inspect cache/output sizes. `cargo clean` removes this project's target artifacts; Cargo manages its registry cache automatically on supported versions. Never create per-run cache copies or generated output in the checkout. CI may use its ephemeral workspace for uploaded release artifacts.
 
+**Size cap:** the Cargo target directory only grows, so `make build`, `make release` and `make test` empty it, inside the run, once it reaches `CARGO_TARGET_MAX_MB` (40 GB); the downloaded crates and toolchains stay, and `sccache` keeps its own limit. A script or ad-hoc run uses the same `CARGO_TARGET` directory, never a `target/` in the checkout or a second cache, which nothing trims.
+
 - **Pure Rust by default** — every dependency is pure Rust unless a specific exception is documented in `IDEA.md` (`aws-lc-rs` is pre-granted) and the C code is statically linked into the final binary (PART 0 → "Rust-Only Application")
 - Release builds use `cargo --config .cargo/release-paths.toml build --release` against a static target (e.g., `--target x86_64-unknown-linux-musl`) inside the Docker image
 - Every release, Dockerfile, and CI artifact build MUST pass the release-only path-remapping config before `build` or `zigbuild`; it remaps absolute and relative source paths while Cargo merges matching target-specific rustflags. Debug and test builds omit this config. Do not use the `RUSTFLAGS` environment variable for release remapping because it overrides configured target flags.
@@ -1309,6 +1311,10 @@ TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
 PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
 CARGO_CACHE ?= $(PROJECT_TMP_DIR)/rust/cargo
 CARGO_TARGET ?= $(PROJECT_TMP_DIR)/rust/target
+# Size cap of the Cargo target directory in MB (40 GB): a run that finds it at or over the cap empties it before building
+CARGO_TARGET_MAX_MB ?= 40960
+# Runs inside the toolchain container, in single-quoted `sh -c` scripts; a double-quoted script spells out the same test with `\$$`
+TRIM_CARGO_TARGET = { [ $$(du -sm target | cut -f1) -lt $(CARGO_TARGET_MAX_MB) ] || find target -mindepth 1 -delete; }
 
 # 8g, not 4g or 6g: a full test run is killed (exit 137) at 4g; 6g was the earlier default and left no headroom beside the Go projects' vulnerability scan, so the limit is the same 8g in every template
 DOCKER_MEM  ?= 8g
@@ -1348,7 +1354,7 @@ REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)'
 
 build:
 	@mkdir -p $(BINDIR) $(CARGO_CACHE) $(CARGO_TARGET)
-	$(CARGO_DOCKER) cargo build --target $(TARGET)
+	$(CARGO_DOCKER) sh -c "{ [ \$$(du -sm target | cut -f1) -lt $(CARGO_TARGET_MAX_MB) ] || find target -mindepth 1 -delete; } && cargo build --target $(TARGET)"
 	@cp $(CARGO_TARGET)/$(TARGET)/debug/$(PROJECTNAME) $(BINDIR)/$(PROJECTNAME)
 
 test:
@@ -1356,6 +1362,7 @@ test:
 		mkdir -p \"$(PROJECT_TMP_DIR)/runs\" && \
 		COVDIR=\$$(mktemp -d \"$(PROJECT_TMP_DIR)/runs/run-XXXXXX\") && \
 		trap 'rm -rf \"\$$COVDIR\"' EXIT && \
+		{ [ \$$(du -sm target | cut -f1) -lt $(CARGO_TARGET_MAX_MB) ] || find target -mindepth 1 -delete; } && \
 		cargo tarpaulin --workspace --all-features --out Xml \
 			--output-dir \$$COVDIR --fail-under 60 && \
 		echo \"Tests complete - Coverage >= 60% required ✓\""
@@ -1366,7 +1373,7 @@ release:
 	@rm -rf $(RELDIR)/*
 	@for target in $(TARGETS); do \
 		echo "Building $$target..."; \
-		$(CARGO_DOCKER) cargo --config .cargo/release-paths.toml build --release --target $$target || exit 1; \
+		$(CARGO_DOCKER) sh -c "{ [ \$$(du -sm target | cut -f1) -lt $(CARGO_TARGET_MAX_MB) ] || find target -mindepth 1 -delete; } && cargo --config .cargo/release-paths.toml build --release --target $$target" || exit 1; \
 		case $$target in \
 			x86_64-unknown-linux-musl)  OUT=$(PROJECTNAME)-linux-amd64 ;; \
 			aarch64-unknown-linux-musl) OUT=$(PROJECTNAME)-linux-arm64 ;; \
@@ -1964,7 +1971,7 @@ Set `contents: read` at the workflow level as the read-only baseline. Grant writ
 |------------|-------|-----|
 | `contents: read` | All jobs (baseline) | Checkout |
 | `contents: write` | Release job only | Create GitHub release, upload assets |
-| `packages: write` | Release job only | Push images to `ghcr.io` |
+| `packages: write` | Image publish job only | Push images to the registry ("Container Image Publishing") |
 | `id-token: write` | Release job only | OIDC token for Sigstore/cosign artifact signing |
 | `attestations: write` | Release job only | GitHub artifact attestation (SBOM, provenance) |
 
@@ -2036,16 +2043,16 @@ Every project ships workflow files for all five CI/CD providers. Same gates, dif
 
 **Workflow creation order — not all workflows carry the same risk:**
 1. **Security-only workflows** (secret scan, SHA/digest policy, dependency audit) — no build dependency; safe to add anytime
-2. **`ci.yml` and `release.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
+2. **`ci.yml`, `release.yml` and `docker.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
 
 Rust projects never have `build-toolchain.yml` — `casjaysdev/rust:latest` is maintained externally and needs no per-project rebuild workflow.
 
 | Provider | Workflow location | Syntax |
 |----------|------------------|--------|
-| GitHub | `.github/workflows/ci.yml` / `release.yml` | GitHub Actions |
+| GitHub | `.github/workflows/ci.yml` / `release.yml` / `docker.yml` | GitHub Actions |
 | GitLab | `.gitlab-ci.yml` (stages: build, test, security, release) | GitLab CI |
-| Gitea | `.gitea/workflows/ci.yml` / `release.yml` | GitHub Actions (act runner) |
-| Forgejo | `.forgejo/workflows/ci.yml` / `release.yml` | GitHub Actions (act runner) |
+| Gitea | `.gitea/workflows/ci.yml` / `release.yml` / `docker.yml` | GitHub Actions (act runner) |
+| Forgejo | `.forgejo/workflows/ci.yml` / `release.yml` / `docker.yml` | GitHub Actions (act runner) |
 | Jenkins | `Jenkinsfile` (parallel stages: Build / Test / Security / Release) | Declarative Pipeline |
 
 **Workflow purposes:**
@@ -2054,6 +2061,7 @@ Rust projects never have `build-toolchain.yml` — `casjaysdev/rust:latest` is m
 |----------|---------|---------|
 | `ci.yml` | push + pull_request + weekly schedule (security jobs only on schedule) | `cargo fmt --check`, `cargo clippy`, `cargo test`, coverage gate, `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl`, truffleHog secret scan, workflow-policy SHA check, `cargo audit`, Trivy image scan |
 | `release.yml` | tag push (a stable tag, with or without a leading `v` or `V`) + workflow_dispatch | Build statically linked artifacts for the supported target matrix, sign, upload to GitHub Releases, publish SBOM and checksums |
+| `docker.yml` | non-documentation push to `main`, version tags, `*-beta` tags + workflow_dispatch | Publish the multi-architecture container image ("Container Image Publishing") |
 
 In addition to the workflows, every repository ships:
 
@@ -2078,6 +2086,126 @@ In addition to the workflows, every repository ships:
 **Jenkins**: `Security` stage uses `parallel {}`. `Release` stage uses `when { tag pattern: '^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+$', comparator: 'REGEXP' }`.
 
 CI MUST fail on all providers when tests, coverage gates, secret scans, dependency checks, or release validation fail. Never accept a weaker gate on one provider than another.
+
+### Container Image Publishing
+
+`make docker` builds the local platform only. CI publishes the multi-architecture image (`linux/amd64` and `linux/arm64`) built from `docker/Dockerfile`, on every provider the project ships workflows for. A push to `main` that changes more than documentation publishes `:{commit}`; a stable version tag adds `:{version}`, `:latest` and `:{YYMM}`; a `*-beta` tag adds `:beta`. When `docker/Dockerfile.dev` exists, a push to `main` also publishes `:devel` from it.
+
+| Provider | File and job | Registry | Credential | Permission |
+|----------|--------------|----------|------------|------------|
+| GitHub | `.github/workflows/docker.yml` | `ghcr.io` | `secrets.GITHUB_TOKEN` | `packages: write` on the publish job |
+| Gitea | `.gitea/workflows/docker.yml` | the server's own host | `secrets.PKG_REGISTRY_TOKEN`, a package-scoped token (the job token is not accepted by the registry) | the token's package write scope |
+| Forgejo | `.forgejo/workflows/docker.yml` | the server's own host | `secrets.PKG_REGISTRY_TOKEN`, as for Gitea | the token's package write scope |
+| GitLab | `docker` job of `.gitlab-ci.yml`, release stage | `$CI_REGISTRY_IMAGE` | `$CI_REGISTRY_USER` and `$CI_REGISTRY_PASSWORD` (set by GitLab) | none to declare |
+| Jenkins | `Docker` stage of the `Jenkinsfile` | the `REGISTRY` environment value | a registry token in the Jenkins credentials store, passed with `--password-stdin` | the token's package write scope |
+
+GitLab and Jenkins publish with `docker buildx build --platform linux/amd64,linux/arm64 --push` and the same tags. The GitHub, Gitea and Forgejo file is the same file:
+
+```yaml
+name: Docker
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+    tags:
+      - '[vV][0-9]*'
+      - '[0-9]*'
+      - '*-beta'
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - name: Set image name, tags and build info
+        run: |
+          case "$GITHUB_SERVER_URL" in
+            https://github.com) REGISTRY=ghcr.io ;;
+            *) REGISTRY="${GITHUB_SERVER_URL#*://}" ;;
+          esac
+          IMAGE="$REGISTRY/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          COMMIT_ID="$(git rev-parse --short=7 HEAD)"
+          VERSION="$COMMIT_ID"
+          TAGS="$IMAGE:$COMMIT_ID"
+          case "$GITHUB_REF" in
+            refs/tags/*-beta) VERSION="${GITHUB_REF#refs/tags/}"; VERSION="${VERSION#[vV]}"; TAGS="$TAGS,$IMAGE:beta" ;;
+            refs/tags/*) VERSION="${GITHUB_REF#refs/tags/}"; VERSION="${VERSION#[vV]}"; TAGS="$TAGS,$IMAGE:$VERSION,$IMAGE:latest,$IMAGE:$(date -u +%y%m)" ;;
+          esac
+          {
+            echo "REGISTRY=$REGISTRY"
+            echo "IMAGE=$IMAGE"
+            echo "COMMIT_ID=$COMMIT_ID"
+            echo "VERSION=$VERSION"
+            echo "TAGS=$TAGS"
+            BUILD_EPOCH="$(date -u +%s)"
+            echo "BUILD_EPOCH=$BUILD_EPOCH"
+            echo "BUILD_DATE=$(date -u -d "@$BUILD_EPOCH" +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_ENV"
+
+      - name: Log in to the registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ vars.PKG_REGISTRY_USER || github.actor }}
+          password: ${{ secrets.PKG_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ env.TAGS }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            COMMIT_ID=${{ env.COMMIT_ID }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+            BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+          annotations: |
+            manifest:org.opencontainers.image.version=${{ env.VERSION }}
+            manifest:org.opencontainers.image.revision=${{ env.COMMIT_ID }}
+            manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            manifest:org.opencontainers.image.licenses=MIT
+
+      - name: Build and push devel
+        if: github.ref == 'refs/heads/main' && hashFiles('docker/Dockerfile.dev') != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile.dev
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ env.IMAGE }}:devel
+          build-args: |
+            COMMIT_ID=${{ env.COMMIT_ID }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+            BUILD_EPOCH=${{ env.BUILD_EPOCH }}
+```
 
 ### Security Jobs in `ci.yml` Example (GitHub / Gitea / Forgejo)
 
