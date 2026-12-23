@@ -1339,7 +1339,6 @@ CARGO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck
 	casjaysdev/rust:latest
 
 TARGETS          ?= x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm x86_64-apple-darwin aarch64-apple-darwin
-DOCKER_PLATFORMS ?= linux/amd64,linux/arm64
 # {project_org}/{internal_name}, lowercased: an OCI repository component must be lowercase
 REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
@@ -1381,9 +1380,10 @@ release:
 	@echo "$(VERSION)" > $(RELDIR)/version.txt
 	@cd $(RELDIR) && FILES="$$(ls)" && sha256sum $$FILES > sha256.txt && sha512sum $$FILES > sha512.txt
 
+# Local platform only, loaded into the local image store; multi-arch publishing is CI/CD's job
 docker:
 	docker buildx build \
-		--platform $(DOCKER_PLATFORMS) \
+		--load \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT_ID=$(COMMIT_ID) \
 		--build-arg BUILD_DATE=$(BUILD_DATE) \
@@ -1399,7 +1399,7 @@ help:
 	@echo "  build    Debug binary to $(BINDIR)/"
 	@echo "  test     Unit tests with coverage"
 	@echo "  release  Production binaries for all platforms and checksums to $(RELDIR)/"
-	@echo "  docker   Container image (no push)"
+	@echo "  docker   Container image for the local platform (no push)"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"
 	@echo "  help     This list"
 ```
@@ -2558,8 +2558,23 @@ All three tools run inside `casjaysdev/rust:latest` — `rustfmt`, `clippy`, `ca
 | `Zlib`, `BSL-1.0`, `Unicode-DFS-2016`, `Unicode-3.0` | Permissive |
 | `CC0-1.0`, `Unlicense` | Public-domain equivalents |
 | `OpenSSL` | For `aws-lc-rs` and similar |
+| `CDLA-Permissive-2.0` | Only for `webpki-roots` (the Mozilla root certificate data that `reqwest` embeds), as a per-crate exception, never a blanket allow; `LICENSE.md` carries the full agreement text ("Root Certificate Data") |
 
 Compound SPDX expressions like `MIT OR Apache-2.0` (the most common dual-license pattern in the Rust ecosystem) are accepted automatically: `cargo-deny` satisfies the allowlist if **any** alternative in the expression is allowed. No special handling required in `deny.toml`.
+
+### Root Certificate Data
+
+`webpki-roots` is data under `CDLA-Permissive-2.0`, not code. The license asks one thing of whoever shares the data: make the text of the agreement available with it. So `LICENSE.md` lists the crate and carries the full agreement text, and both license tools get a scoped exception:
+
+```toml
+# deny.toml
+[licenses]
+exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]
+
+# about.toml
+[webpki-roots]
+accepted = ["CDLA-Permissive-2.0"]
+```
 
 ### License Denylist (default — deny without IDEA.md exception)
 
