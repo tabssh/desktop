@@ -974,7 +974,7 @@ deps/                   # OPTIONAL: committed, project-specific support files
                          # Dockerfiles for building a dependency) — never a
                          # cache or temp/output dir
 docker/                 # REQUIRED: Dockerfile, docker-compose.yml, rootfs/usr/local/bin/entrypoint.sh, README.md
-Makefile                # build targets: build, release, docker, test, dev, clean
+Makefile                # build targets: build, release, docker, test, clean, help
 packaging/              # installer/manifests/bundle metadata
 scripts/                # optional helper scripts that wrap Docker invocations (host-side wrappers); MUST NOT contain application logic
 xtask/                  # Rust-based build/release automation crate (executed inside Docker)
@@ -2684,7 +2684,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] `Cargo.toml` release profile uses `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `strip = true`, `panic = "abort"`
 - [ ] Repo has `assets/` (build-time source) and a Rust embedding module (`include_bytes!` / `rust-embed`) wiring it into the binary
 - [ ] No source files in any language other than Rust contribute to the binary (small Docker shell helpers excepted)
-- [ ] `Makefile` exists with at minimum `build`, `test`, `dev`, `clean` targets
+- [ ] `Makefile` exists with exactly the targets `build`, `release`, `docker`, `test`, `clean`, `help`
 - [ ] `deny.toml` exists at project root with the spec's default allowlist / denylist (PART 11 → "License Compliance")
 - [ ] `about.toml` and `about.hbs` exist at project root and `cargo-about` produces the third-party attribution section
 - [ ] `cargo-deny`, `cargo-about`, and `cargo-cyclonedx` are pre-installed in the Docker image
