@@ -1121,7 +1121,7 @@ docker run --rm \
 - `-it` — ONLY for an interactive run with a real TTY (log streaming, signal handling); batch, script and CI runs never use it, because `docker run -it` fails without a TTY
 - `--name "${PROJECT_NAME}-XXXX"` — traceable name; `XXXX` is EXACTLY 8 lowercase hex characters produced by `head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8` (Makefile form: `$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)`)
 
-- `--label owner=${PROJECT_NAME} --label deadline={epoch}` — on every container, sidecar and network: the start time plus `DOCKER_TIMEOUT` plus 60 seconds. The Makefile prefix writes both and runs `make docker-guard` first, which removes this project's exited or past-deadline containers and networks by exact name and exits `75` while a live run exists
+- `--label owner=${PROJECT_NAME} --label deadline={epoch} --label run=${DOCKER_RUN_ID}` — on every container, sidecar and network: the start time plus `DOCKER_TIMEOUT` plus 60 seconds, and one run id per make invocation or script run, shared by the run's phases and sidecars. The Makefile prefix writes both and runs the `DOCKER_GUARD` variable (never a target) first, which removes this project's exited or past-deadline containers and networks by exact name and exits `75` while a live run exists
 
 There is no opt-out. Unnamed or persistent build/test containers, and containers without memory and CPU caps, are a spec violation.
 
@@ -1320,11 +1320,15 @@ DOCKER_CPU_SHARES ?= 256
 # Hard ceiling in seconds for ONE container run, so a hung step can never hold a container for hours (raise it for a very long cross-compile)
 DOCKER_TIMEOUT ?= 3600
 
+# One id per make invocation (or the id a calling script exported): every container of that run carries it as the run label, so the guard never counts a run's own phases or sidecars as a second run
+DOCKER_RUN_ID := $(if $(DOCKER_RUN_ID),$(DOCKER_RUN_ID),$(shell head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8))
+export DOCKER_RUN_ID
+
 # COMMIT_ID and BUILD_EPOCH are exported into the build environment so build.rs embeds them
 # Only Cargo's registry/ and git/ are cached: CARGO_HOME and RUSTUP_HOME hold the image's cargo, subcommands and toolchains, so a mount over them hides the toolchain
-CARGO_DOCKER := $(MAKE) --no-print-directory docker-guard && timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
+CARGO_DOCKER := sh -c "$$DOCKER_GUARD" && timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
 	--name $(PROJECTNAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
-	--label owner=$(PROJECTNAME) --label deadline=$$(( $$(date +%s) + $(DOCKER_TIMEOUT) + 60 )) \
+	--label owner=$(PROJECTNAME) --label deadline=$$(( $$(date +%s) + $(DOCKER_TIMEOUT) + 60 )) --label run=$(DOCKER_RUN_ID) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
 	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
@@ -1345,21 +1349,22 @@ DOCKER_PLATFORMS ?= linux/amd64,linux/arm64
 REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 .DEFAULT_GOAL := help
-# docker-guard: one run per project. Removes this project's exited or past-deadline containers and past-deadline networks by exact name (label owner) and exits 75 while a live run exists; the run prefix and every tests/*.sh script call it first
-.PHONY: docker-guard
-docker-guard:
-	@now=$$(date +%s); live=0; \
-	for row in $$(docker ps -a --filter "label=owner=$(PROJECTNAME)" --format '{{.Names}}|{{.State}}|{{.Label "deadline"}}'); do \
-		name=$${row%%|*}; rest=$${row#*|}; state=$${rest%%|*}; deadline=$${rest#*|}; \
-		if [ "$$state" = running ] && [ "$${deadline:-0}" -gt "$$now" ]; then live=1; continue; fi; \
-		docker stop "$$name" >/dev/null 2>&1 || true; \
-		docker rm -v "$$name" >/dev/null && echo "removed leaked container $$name"; \
-	done; \
-	for row in $$(docker network ls --filter "label=owner=$(PROJECTNAME)" --format '{{.Name}}|{{.Label "deadline"}}'); do \
-		name=$${row%%|*}; deadline=$${row#*|}; \
-		if [ "$${deadline:-0}" -le "$$now" ]; then docker network rm "$$name" >/dev/null 2>&1 && echo "removed leaked network $$name"; fi; \
-	done; \
-	if [ "$$live" = 1 ]; then echo "another run of $(PROJECTNAME) is active" >&2; exit 75; fi
+# DOCKER_GUARD: one run per project, a variable and never a target (the Makefile keeps its six targets). Removes this project's exited or past-deadline containers and past-deadline networks by exact name (label owner) and exits 75 while a live run exists; the run prefix runs it first
+define DOCKER_GUARD
+now=$$(date +%s); live=0; \
+for row in $$(docker ps -a --filter "label=owner=$(PROJECTNAME)" --format '{{.Names}}|{{.State}}|{{.Label "deadline"}}|{{.Label "run"}}'); do \
+	name=$${row%%|*}; rest=$${row#*|}; state=$${rest%%|*}; rest=$${rest#*|}; deadline=$${rest%%|*}; run=$${rest#*|}; \
+	if [ "$$state" = running ] && [ "$${deadline:-0}" -gt "$$now" ]; then [ -n "$$run" ] && [ "$$run" = "$${DOCKER_RUN_ID:-}" ] || live=1; continue; fi; \
+	docker stop "$$name" >/dev/null 2>&1 || true; \
+	docker rm -v "$$name" >/dev/null && echo "removed leaked container $$name"; \
+done; \
+for row in $$(docker network ls --filter "label=owner=$(PROJECTNAME)" --format '{{.Name}}|{{.Label "deadline"}}'); do \
+	name=$${row%%|*}; deadline=$${row#*|}; \
+	if [ "$${deadline:-0}" -le "$$now" ]; then docker network rm "$$name" >/dev/null 2>&1 && echo "removed leaked network $$name"; fi; \
+done; \
+if [ "$$live" = 1 ]; then echo "another run of $(PROJECTNAME) is active" >&2; exit 75; fi
+endef
+export DOCKER_GUARD
 
 .PHONY: build release docker test clean help
 
