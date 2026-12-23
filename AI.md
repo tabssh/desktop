@@ -1119,19 +1119,22 @@ docker run --rm \
 - `--rm` — self-remove on exit (no orphaned containers, and the container's anonymous volumes go with it)
 - `--no-healthcheck` — on toolchain and one-shot runs, so the image's service `HEALTHCHECK` never polls them
 - `-it` — ONLY for an interactive run with a real TTY (log streaming, signal handling); batch, script and CI runs never use it, because `docker run -it` fails without a TTY
-- `--name "${PROJECT_NAME}-XXXX"` — traceable name; `XXXX` is the 8-char lowercase-alphanumeric random suffix produced by `head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8` (Makefile form: `$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)`)
+- `--name "${PROJECT_NAME}-XXXX"` — traceable name; `XXXX` is EXACTLY 8 lowercase hex characters produced by `head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8` (Makefile form: `$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)`)
 
-There is no opt-out. Unnamed or persistent build/test containers are a spec violation.
+- `--label owner=${PROJECT_NAME} --label deadline={epoch}` — on every container, sidecar and network: the start time plus `DOCKER_TIMEOUT` plus 60 seconds. The Makefile prefix writes both and runs `make docker-guard` first, which removes this project's exited or past-deadline containers and networks by exact name and exits `75` while a live run exists
+
+There is no opt-out. Unnamed or persistent build/test containers, and containers without memory and CPU caps, are a spec violation.
 
 **Container discipline (keep usage low):**
 
 - Steps that belong together run in ONE container (`sh -c "a && b && c"`), never a container per step (format, then lint, then one package's tests)
 - The bounded routine test gate (`make test`) runs ONCE per finished change set and excludes load, stress and soak tests; `INCUS_TESTS=1` is read only by `tests/incus.sh` (it selects that script's Incus checks and never enables a soak); `make test` does not read it. A failure is fixed, then the full gate runs again
-- At most ONE toolchain container for this project at a time; coordinate only within this repository. Independent repositories may run concurrently and must not wait on a host-wide make/container lock. Sub-agents and forks never start containers
+- At most ONE run for this project at a time: one toolchain or test container plus the sidecars it declares, started after it and removed before it ends; a second toolchain container, or one kept alive with `sleep infinity` to be entered later, is a violation; coordinate only within this repository. Independent repositories may run concurrently and must not wait on a host-wide make/container lock. Sub-agents and forks never start containers
 - Every routine container run is bounded: the Makefile prefix wraps `docker run` in `timeout -k 30 $(DOCKER_TIMEOUT)`. Long performance, stress and soak checks are explicit, manually started runs with their own documented resource and time limits; they are excluded from `make test` and its container
 - Any script that starts a container, sidecar, network or volume removes it in a `trap cleanup EXIT INT TERM` handler registered before the first one starts, so a failed or interrupted run leaves nothing behind
 - A leftover container is found with `docker ps -a --filter "name=^${PROJECT_NAME}-"` and removed by its exact name with `docker rm -v` (the `-v` removes its anonymous volumes; a plain `docker rm` leaks them, and an image with a `VOLUME` line, such as the toolchain images, creates one per `docker run`), never by pattern and never with `prune`
-- Before reporting a task done, that listing is empty
+- A test network is created as `${PROJECT_NAME}-XXXX` (8 lowercase hex characters, never a fixed name such as `${PROJECT_NAME}-test-net`) with the run labels and removed by exact name in the trap, after its containers
+- Before reporting a task done, that listing is empty, and so are `docker network ls --filter "name=^${PROJECT_NAME}-"` and `docker volume ls --filter "name=^${PROJECT_NAME}-"`
 
 ### Portability Rule
 
@@ -1319,8 +1322,9 @@ DOCKER_TIMEOUT ?= 3600
 
 # COMMIT_ID and BUILD_EPOCH are exported into the build environment so build.rs embeds them
 # Only Cargo's registry/ and git/ are cached: CARGO_HOME and RUSTUP_HOME hold the image's cargo, subcommands and toolchains, so a mount over them hides the toolchain
-CARGO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
+CARGO_DOCKER := $(MAKE) --no-print-directory docker-guard && timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
 	--name $(PROJECTNAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
+	--label owner=$(PROJECTNAME) --label deadline=$$(( $$(date +%s) + $(DOCKER_TIMEOUT) + 60 )) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
 	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
@@ -1341,6 +1345,22 @@ DOCKER_PLATFORMS ?= linux/amd64,linux/arm64
 REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 .DEFAULT_GOAL := help
+# docker-guard: one run per project. Removes this project's exited or past-deadline containers and past-deadline networks by exact name (label owner) and exits 75 while a live run exists; the run prefix and every tests/*.sh script call it first
+.PHONY: docker-guard
+docker-guard:
+	@now=$$(date +%s); live=0; \
+	for row in $$(docker ps -a --filter "label=owner=$(PROJECTNAME)" --format '{{.Names}}|{{.State}}|{{.Label "deadline"}}'); do \
+		name=$${row%%|*}; rest=$${row#*|}; state=$${rest%%|*}; deadline=$${rest#*|}; \
+		if [ "$$state" = running ] && [ "$${deadline:-0}" -gt "$$now" ]; then live=1; continue; fi; \
+		docker stop "$$name" >/dev/null 2>&1 || true; \
+		docker rm -v "$$name" >/dev/null && echo "removed leaked container $$name"; \
+	done; \
+	for row in $$(docker network ls --filter "label=owner=$(PROJECTNAME)" --format '{{.Name}}|{{.Label "deadline"}}'); do \
+		name=$${row%%|*}; deadline=$${row#*|}; \
+		if [ "$${deadline:-0}" -le "$$now" ]; then docker network rm "$$name" >/dev/null 2>&1 && echo "removed leaked network $$name"; fi; \
+	done; \
+	if [ "$$live" = 1 ]; then echo "another run of $(PROJECTNAME) is active" >&2; exit 75; fi
+
 .PHONY: build release docker test clean help
 
 build:
