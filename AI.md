@@ -789,7 +789,7 @@ This is the recommended starting point for satisfying common application needs w
 | Capability | Preferred (pure Rust) | Avoid (drags in C) |
 |------------|-----------------------|--------------------|
 | TLS | `rustls` | `openssl`, `native-tls` (when it picks OpenSSL) |
-| HTTP client | `reqwest` 0.13 with `rustls-no-provider` (no `default-features`; the app installs the `aws-lc-rs` provider once at start and builds every client with `tls_certs_only` over the `webpki-root-certs` roots, so the Mozilla roots are embedded and no system trust store is read), `ureq` 3 or newer with `rustls` (`ureq` 2 pulls `ring` back in) | anything pulling `openssl-sys` |
+| HTTP client | `reqwest` 0.12 with `rustls-tls-webpki-roots-no-provider` (no `default-features`; the app installs the `aws-lc-rs` provider once at start; the Mozilla roots are embedded and no system trust store is read; reqwest 0.13 is not used because its platform verifier links Apple frameworks, and the macOS targets are cross-built without an Apple SDK), `ureq` 3 or newer with `rustls` (`ureq` 2 pulls `ring` back in) | anything pulling `openssl-sys` |
 | Crypto | `RustCrypto/*` (`sha2`, `aes-gcm`, `ed25519-dalek`, …); `aws-lc-rs` is acceptable (asm + C, statically linked, widely audited); `ring` is deprecated by `rustls` and is not used | system OpenSSL via `openssl-sys` |
 | Compression | `flate2` with `rust_backend` feature, `miniz_oxide`, `zune-inflate`; for zstd decode, `ruzstd` (pure Rust). For zstd encode there is no pure-Rust option today — `zstd` / `zstd-safe` (vendors C) requires an IDEA.md exception per PART 0 → "Rust-Only Application", same as `rusqlite + bundled` | `flate2` default backend with `libz-sys`, system zlib |
 | Serialization | `serde` + `serde_json` / `toml` / `ron` / `postcard` / `bincode` | — |
@@ -1295,8 +1295,8 @@ BUILD_EPOCH="$(date -u +%s)"
 **Makefile pattern for build metadata and the Docker build macro** (the derived `BUILD_DATE` line sits immediately after the capture):
 
 ```makefile
-PROJECTNAME := {project_name}
-PROJECTORG  := {project_org}
+PROJECT_NAME := {project_name}
+PROJECT_ORG  := {project_org}
 BINDIR      = $(PROJECT_TMP_DIR)/rust/bin
 RELDIR      = $(PROJECT_TMP_DIR)/rust/release
 TARGET      ?= x86_64-unknown-linux-musl
@@ -1309,9 +1309,9 @@ BUILD_EPOCH := $(shell date -u +%s)
 # Derived from BUILD_EPOCH - used only for the Docker OCI created annotation; never passed to cargo
 BUILD_DATE  := $(shell date -u -d @$(BUILD_EPOCH) +"%Y-%m-%dT%H:%M:%SZ")
 
-INTERNAL_NAME ?= $(PROJECTNAME)
+INTERNAL_NAME ?= $(PROJECT_NAME)
 TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
-PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECTORG)/$(INTERNAL_NAME)
+PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECT_ORG)/$(INTERNAL_NAME)
 CARGO_CACHE ?= $(PROJECT_TMP_DIR)/rust/cargo
 CARGO_TARGET ?= $(PROJECT_TMP_DIR)/rust/target
 # Size cap of the Cargo target directory in MB (40 GB): a run that finds it at or over the cap empties it before building
@@ -1333,7 +1333,7 @@ DOCKER_TIMEOUT ?= 3600
 # COMMIT_ID and BUILD_EPOCH are exported into the build environment so build.rs embeds them
 # Only Cargo's registry/ and git/ are cached: CARGO_HOME and RUSTUP_HOME hold the image's cargo, subcommands and toolchains, so a mount over them hides the toolchain
 CARGO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck \
-	--name $(PROJECTNAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
+	--name $(PROJECT_NAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
 	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
@@ -1350,7 +1350,7 @@ CARGO_DOCKER := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthcheck
 
 TARGETS          ?= x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm x86_64-apple-darwin aarch64-apple-darwin
 # {project_org}/{internal_name}, lowercased: an OCI repository component must be lowercase
-REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
+REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECT_ORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 .DEFAULT_GOAL := help
 .PHONY: build release docker test clean help
@@ -1358,7 +1358,7 @@ REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECTORG)/$(INTERNAL_NAME)'
 build:
 	@mkdir -p $(BINDIR) $(CARGO_CACHE) $(CARGO_TARGET)
 	$(CARGO_DOCKER) sh -c "{ [ \$$(du -sm target | cut -f1) -lt $(CARGO_TARGET_MAX_MB) ] || find target -mindepth 1 -delete; } && cargo build --target $(TARGET)"
-	@cp $(CARGO_TARGET)/$(TARGET)/debug/$(PROJECTNAME) $(BINDIR)/$(PROJECTNAME)
+	@cp $(CARGO_TARGET)/$(TARGET)/debug/$(PROJECT_NAME) $(BINDIR)/$(PROJECT_NAME)
 
 test:
 	@$(CARGO_DOCKER) sh -c " \
@@ -1378,14 +1378,14 @@ release:
 		echo "Building $$target..."; \
 		$(CARGO_DOCKER) sh -c "{ [ \$$(du -sm target | cut -f1) -lt $(CARGO_TARGET_MAX_MB) ] || find target -mindepth 1 -delete; } && cargo --config .cargo/release-paths.toml build --release --target $$target" || exit 1; \
 		case $$target in \
-			x86_64-unknown-linux-musl)  OUT=$(PROJECTNAME)-linux-amd64 ;; \
-			aarch64-unknown-linux-musl) OUT=$(PROJECTNAME)-linux-arm64 ;; \
-			x86_64-pc-windows-gnu)      OUT=$(PROJECTNAME)-windows-amd64.exe ;; \
-			aarch64-pc-windows-gnullvm) OUT=$(PROJECTNAME)-windows-arm64.exe ;; \
-			x86_64-apple-darwin)        OUT=$(PROJECTNAME)-darwin-amd64 ;; \
-			aarch64-apple-darwin)       OUT=$(PROJECTNAME)-darwin-arm64 ;; \
+			x86_64-unknown-linux-musl)  OUT=$(PROJECT_NAME)-linux-amd64 ;; \
+			aarch64-unknown-linux-musl) OUT=$(PROJECT_NAME)-linux-arm64 ;; \
+			x86_64-pc-windows-gnu)      OUT=$(PROJECT_NAME)-windows-amd64.exe ;; \
+			aarch64-pc-windows-gnullvm) OUT=$(PROJECT_NAME)-windows-arm64.exe ;; \
+			x86_64-apple-darwin)        OUT=$(PROJECT_NAME)-darwin-amd64 ;; \
+			aarch64-apple-darwin)       OUT=$(PROJECT_NAME)-darwin-arm64 ;; \
 		esac; \
-		BIN=$(PROJECTNAME); case $$target in *windows*) BIN=$(PROJECTNAME).exe ;; esac; \
+		BIN=$(PROJECT_NAME); case $$target in *windows*) BIN=$(PROJECT_NAME).exe ;; esac; \
 		cp $(CARGO_TARGET)/$$target/release/$$BIN $(RELDIR)/$$OUT; \
 	done
 	@echo "$(VERSION)" > $(RELDIR)/version.txt
@@ -1397,8 +1397,8 @@ docker:
 		--load \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT_ID=$(COMMIT_ID) \
-		--build-arg PROJECT_ORG=$(PROJECTORG) \
-		--build-arg PROJECT_NAME=$(PROJECTNAME) \
+		--build-arg PROJECT_ORG=$(PROJECT_ORG) \
+		--build-arg PROJECT_NAME=$(PROJECT_NAME) \
 		--build-arg BUILD_DATE=$(BUILD_DATE) \
 		--build-arg BUILD_EPOCH=$(BUILD_EPOCH) \
 		-t $(REGISTRY):$(VERSION) -t $(REGISTRY):latest \
@@ -2082,7 +2082,7 @@ In addition to the workflows, every repository ships:
 
 **GitHub Actions job ordering (`needs:`):**
 
-- `ci.yml`: `lint` and `test` run in parallel → `build` needs: lint and test; coverage collection and the 60% enforcement are steps of the `test` job, never a separate job; security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) run in parallel with each other
+- `ci.yml`: `lint`, `shell-lint` and `test` run in parallel → `build` needs: lint, shell-lint and test; coverage collection and the 60% enforcement are steps of the `test` job, never a separate job; security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) run in parallel with each other
 - `release.yml`: `build` → `release` (needs: build); release job always re-runs its own build inline
 - Cross-workflow ordering via branch protection; never `workflow_run`
 
@@ -2743,21 +2743,21 @@ All three tools run inside `casjaysdev/rust:latest` — `rustfmt`, `clippy`, `ca
 | `Zlib`, `BSL-1.0`, `Unicode-DFS-2016`, `Unicode-3.0` | Permissive |
 | `CC0-1.0`, `Unlicense` | Public-domain equivalents |
 | `OpenSSL` | For `aws-lc-rs` and similar |
-| `CDLA-Permissive-2.0` | Only for `webpki-root-certs` (the Mozilla root certificates the app loads into `reqwest`), as a per-crate exception, never a blanket allow; `LICENSE.md` carries the full agreement text ("Root Certificate Data") |
+| `CDLA-Permissive-2.0` | Only for `webpki-roots` (the root certificate data `reqwest` embeds), as a per-crate exception, never a blanket allow; `LICENSE.md` carries the full agreement text ("Root Certificate Data") |
 
 Compound SPDX expressions like `MIT OR Apache-2.0` (the most common dual-license pattern in the Rust ecosystem) are accepted automatically: `cargo-deny` satisfies the allowlist if **any** alternative in the expression is allowed. No special handling required in `deny.toml`.
 
 ### Root Certificate Data
 
-`webpki-root-certs` is data under `CDLA-Permissive-2.0`, not code. The license asks one thing of whoever shares the data: make the text of the agreement available with it. So `LICENSE.md` lists the crate and carries the full agreement text, and both license tools get a scoped exception:
+`webpki-roots` is data under `CDLA-Permissive-2.0`, not code. The license asks one thing of whoever shares the data: make the text of the agreement available with it. So `LICENSE.md` lists the crate and carries the full agreement text, and both license tools get a scoped exception:
 
 ```toml
 # deny.toml
 [licenses]
-exceptions = [{ crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] }]
+exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]
 
 # about.toml
-[webpki-root-certs]
+[webpki-roots]
 accepted = ["CDLA-Permissive-2.0"]
 ```
 
@@ -2826,14 +2826,14 @@ The `license` field uses an SPDX expression. Do not set `license-file`; `LICENSE
 (verbatim NOTICE / COPYING from any vendored C dependency)
 
 <!-- GENERATED: third-party crate attributions -->
-<!-- Generated by cargo-about from Cargo.lock @ <commit> on <date> — do not edit by hand -->
+<!-- Generated by cargo-about from Cargo.lock — do not edit by hand -->
 
 # Third-Party Crate Attributions
 
 (cargo-about output here)
 ```
 
-The generated region is regenerated on every dependency change. The hand-written region is preserved across regenerations.
+The generated region is regenerated on every dependency change. The hand-written region is preserved across regenerations. The header line names the lock file and nothing else that varies: it carries no commit hash (a commit cannot contain its own hash) and no date, so a regeneration without a dependency change is byte-identical and the drift check compares the whole region. The tool writes the header itself (`about.hbs` emits it as its first line).
 
 ### User-Visible Attribution Surface
 
