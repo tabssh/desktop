@@ -1427,7 +1427,7 @@ fn main() {
 
     if Path::new("site.txt").exists() {
         let site = fs::read_to_string("site.txt").unwrap();
-        println!("cargo:rustc-env=APP_OFFICIAL_SITE={}", site.trim());
+        println!("cargo:rustc-env=APP_OFFICIAL_SITE={}", site.lines().next().unwrap_or("").trim());
     }
 
     // Map build-environment variables to the APP_* names option_env!() reads.
