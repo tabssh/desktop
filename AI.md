@@ -127,7 +127,7 @@ security assumptions, and any exceptions.)
 
 **Projects built on this spec are spec-driven and test-driven: the spec says how the project works, the tests prove it works that way, and the code is written to pass them.**
 
-- Order of work for every change: read the spec section, write or update the test that asserts what the spec says, see it fail, write the code, see it pass
+- Order of work: read the spec sections, make ALL the related changes together with the tests that assert what the spec says, then run the gate ONCE over the whole change set; never a test, build or lint run after each file or edit. A test asserts the new behavior, so it would fail on the old code
 - A test asserts the behavior the spec defines, never whatever the code currently does; a test copied from the code's current output freezes its bugs in place
 - When code and a test disagree, the spec decides: fix the code to match the spec; change a test only when the spec changed
 - Every ordered sequence, checklist item and MUST/NEVER rule in this spec with observable behavior has a test that fails when it is violated. Example: the spec orders the settings migration before the UI reads settings; a start that reads first fails the test
@@ -361,7 +361,8 @@ Getting code correct on the first try is much harder than iterating with feedbac
 | Type / lint / build correctness | The project's containerised check, clippy, and build targets — green across all |
 
 **Iteration rules:**
-- A failed check is data, not failure — adjust and re-run until green
+- Checks run once, after all related changes are made, never after each file or edit
+- A failed check is data, not failure — fix everything it reported, then run it again until green
 - Never report "done" while any verification is still red
 - If a check reveals the change is wrong in a way that can't be patched, revert and re-plan; do not paper over a failing check
 - When verification is genuinely impossible in this environment (no display, no DB, no network): say so explicitly. List what was checked and what could not be, so the user knows where to look
