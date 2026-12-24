@@ -833,7 +833,7 @@ This list is not exhaustive; treat it as the starting point. When introducing a 
 | `cargo fmt --all` | Format code |
 | `cargo fmt --all --check` | Formatting verification |
 | `cargo clippy -- -D warnings` | Lint enforcement |
-| `cargo test --lib --no-fail-fast` | Test suite |
+| `cargo test --no-fail-fast` | Test suite |
 | `cargo build` | Debug build |
 | `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl` | Release build |
 | `cargo doc --workspace --no-deps` | Documentation build |
