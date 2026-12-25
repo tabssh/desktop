@@ -282,9 +282,9 @@ The single binary contains **everything the app needs to function**. The user is
 
 | Rule | Description |
 |------|-------------|
-| **MIT License** | All project code is MIT licensed unless IDEA.md explicitly states an additional compatible license policy |
+| **Source MIT, binaries GPL** | Source code is MIT and every built binary is GPL-3.0-or-later; third-party parts keep their own licenses, and an AGPL dependency is allowed only when IDEA.md names it ("Licensing Policy") |
 | **3rd party attribution** | All third-party licenses are listed in `LICENSE.md`. Generation, allowlist/denylist, IDEA.md exception path, and the user-visible licenses surface live in PART 11 → "License Compliance" |
-| **Copyleft code dependencies are denied by default** | GPL/AGPL/LGPL obligations depend on the license and integration. Use requires the documented review and exception path in PART 11 → "License Compliance"; this default does not prohibit independent bundled content separately licensed and distributed in compliance with its terms |
+| **One definition** | `LICENSE.md` has three parts: source code, built binaries, attributions ("Licensing Policy") |
 | **Free & open source** | No paid tiers, enterprise gating, or artificial feature segmentation |
 | **No premium features** | GUI, TUI, and CLI surfaces expose the same core product capabilities where applicable |
 | **No activation gates** | No license keys, phone-home unlocks, or paywalled code paths |
@@ -2204,7 +2204,7 @@ jobs:
             manifest:org.opencontainers.image.version=${{ env.VERSION }}
             manifest:org.opencontainers.image.revision=${{ env.COMMIT_ID }}
             manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            manifest:org.opencontainers.image.licenses=MIT
+            manifest:org.opencontainers.image.licenses={distribution_license}
 
       - name: Log in to third-party registry
         if: vars.DOCKER_USERNAME != ''
@@ -2653,17 +2653,17 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 ```markdown
 # GitHub
 [![Release](https://img.shields.io/github/v/release/{project_org}/{project_name})](https://github.com/{project_org}/{project_name}/releases)
-[![License](https://img.shields.io/github/license/{project_org}/{project_name})](LICENSE.md)
+[![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
 [![Docs](https://readthedocs.org/projects/{rtd_project}/badge/?version=latest)](https://{rtd_url})
 
 # GitLab
 [![Release](https://gitlab.com/{project_org}/{project_name}/-/badges/release.svg)](https://gitlab.com/{project_org}/{project_name}/-/releases)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
 [![Docs](https://readthedocs.org/projects/{rtd_project}/badge/?version=latest)](https://{rtd_url})
 
 # Gitea/Forgejo (use shields.io with custom endpoint or static badge)
 [![Release](https://img.shields.io/badge/dynamic/json?url=https://git.example.com/api/v1/repos/{project_org}/{project_name}/releases/latest&query=$.tag_name&label=release)](https://git.example.com/{project_org}/{project_name}/releases)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
 [![Docs](https://readthedocs.org/projects/{rtd_project}/badge/?version=latest)](https://{rtd_url})
 
 # {rtd_project} and {rtd_url} - Use one of:
@@ -2676,10 +2676,10 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 
 ```markdown
 # ✅ CORRECT - GitHub can detect license
-[![License](https://img.shields.io/github/license/{project_org}/{project_name})](LICENSE.md)
+[![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
 
 # ❌ WRONG - Static badge, GitHub cannot detect
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+[![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
 ```
 
 **Docs badge — Read the Docs when it answers, else the repository's `docs/`:**
@@ -2719,6 +2719,71 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 | **Generated content** | It counts as the project's own only when the user says so, and is never presented with an invented source |
 | **Project translations** | Strings translated for the project under the localization rule (by the AI or a human translator, I18N & A11Y → "Translating") are the project's own work and need no source record; a human translator's pull request is under the project license. A translation copied from another project, a service or a third-party catalogue is third-party content and follows every row above |
 
+## Licensing Policy
+
+**This section is the one definition of the project's licensing.** Every other mention of a license in this document refers to it, and where one differs, this section wins.
+
+### Three Licenses, Three Parts of `LICENSE.md`
+
+| Part of `LICENSE.md` | Covers | License |
+|----------------------|--------|---------|
+| `# 1. Source Code` | This repository's own files | MIT (a standalone script project uses WTFPL) |
+| `# 2. Built Binaries` | Every binary built from the repository, and every image, package and installer that holds one | GPL-3.0-or-later; AGPL-3.0-or-later when it includes an AGPL dependency |
+| `# 3. Attributions` | Third-party code, data, fonts, icons and other content | Each its own license |
+
+```markdown
+# 1. Source Code
+
+MIT License
+
+Copyright (c) {year} {project_org}
+
+(the MIT License text, verbatim)
+
+# 2. Built Binaries
+
+The binaries built from this repository, and the images and packages that hold them, are
+distributed under the GNU General Public License, version 3 or later (GPL-3.0-or-later).
+The source of each release is the tag it was built from: {repository_url}
+
+(the GPL-3.0 text, verbatim)
+
+# 3. Attributions
+
+(embedded assets, upstream NOTICE files and every third-party dependency with its license)
+```
+
+- `distribution_license` (IDEA.md `## Project variables`) is the binary's license: unset means `GPL-3.0-or-later`. Image labels, package metadata and release notes name it. Source manifests and source file headers keep `MIT`.
+- The source of every released binary is public at its release tag.
+- An AGPL build shows a link to its source in the running application.
+
+### Dependency Licenses
+
+| Status | Licenses |
+|--------|----------|
+| Allowed, with attribution | `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0` (also `WITH LLVM-exception`), `ISC`, `MPL-2.0`, `Zlib`, `BSL-1.0`, `Unicode-DFS-2016`, `Unicode-3.0`, `CC0-1.0`, `Unlicense`, `LGPL-2.1-*`, `LGPL-3.0-*`, `GPL-2.0-or-later`, `GPL-3.0-*` |
+| Allowed only when IDEA.md names it | `AGPL-3.0-*` |
+| Denied: cannot be combined with GPL-3.0 or not open source | `GPL-2.0-only`, `AGPL-1.0-*`, `SSPL-1.0`, `BUSL-*`, `Commons-Clause`, `Elastic-2.0`, `Confluent-Community-*`, `OpenSSL` (the old OpenSSL/SSLeay text), `BSD-4-Clause`, unknown or unclassified |
+
+A dual-licensed dependency is accepted when any one alternative is allowed. Keep every upstream notice; an LGPL or GPL dependency also needs its license text and a link to its source. Independent manuals, datasets, fonts and images distributed alongside the application may keep their own licenses when every condition is met: record provenance and license per item.
+
+**The check.** `cargo deny check licenses` allows exactly this list; `about.toml` accepts the same ids.
+
+```toml
+# deny.toml
+[licenses]
+allow = [
+  "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "Apache-2.0 WITH LLVM-exception",
+  "ISC", "MPL-2.0", "Zlib", "BSL-1.0", "Unicode-DFS-2016", "Unicode-3.0", "CC0-1.0", "Unlicense",
+  "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+  "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later",
+]
+# root certificate data only, never a blanket allow; LICENSE.md carries the agreement text
+exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]
+```
+
+An AGPL crate IDEA.md names gets its own per-crate entry in `exceptions`, never a blanket allow.
+
 ## License Compliance
 
 License compliance is enforced by tooling and gated in CI; it is not left to manual review.
@@ -2733,21 +2798,9 @@ License compliance is enforced by tooling and gated in CI; it is not left to man
 
 All three tools run inside `casjaysdev/rust:latest` — `rustfmt`, `clippy`, `cargo-audit`, `cargo-deny`, `cargo-tarpaulin`, and `cargo-llvm-cov` are pre-installed. Never install them in CI workflow `run:` steps.
 
-### License Allowlist (default)
+### Allowed and Denied Licenses
 
-| Allowed | Notes |
-|---------|-------|
-| `MIT` | Project default; baseline |
-| `BSD-2-Clause`, `BSD-3-Clause` | Permissive; require attribution |
-| `Apache-2.0`, `Apache-2.0 WITH LLVM-exception` | Require NOTICE preservation when one is shipped |
-| `ISC` | Permissive; require attribution |
-| `MPL-2.0` | File-level copyleft only — compatible with static linking into MIT binaries |
-| `Zlib`, `BSL-1.0`, `Unicode-DFS-2016`, `Unicode-3.0` | Permissive |
-| `CC0-1.0`, `Unlicense` | Public-domain equivalents |
-| `OpenSSL` | For `aws-lc-rs` and similar |
-| `CDLA-Permissive-2.0` | Only for `webpki-roots` (the root certificate data `reqwest` embeds), as a per-crate exception, never a blanket allow; `LICENSE.md` carries the full agreement text ("Root Certificate Data") |
-
-Compound SPDX expressions like `MIT OR Apache-2.0` (the most common dual-license pattern in the Rust ecosystem) are accepted automatically: `cargo-deny` satisfies the allowlist if **any** alternative in the expression is allowed. No special handling required in `deny.toml`.
+The lists are in "Licensing Policy"; this section covers the tooling that enforces them.
 
 ### Root Certificate Data
 
@@ -2763,29 +2816,16 @@ exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]
 accepted = ["CDLA-Permissive-2.0"]
 ```
 
-### License Denylist (default — deny without IDEA.md exception)
-
-| Denied | Reason |
-|--------|--------|
-| `GPL-2.0-*`, `GPL-3.0-*` | Strong copyleft may require a combined work to be distributed under GPL with corresponding source and required notices. Whether code forms a combined work depends on the facts and license; do not treat all bundled independent content as linked code |
-| `AGPL-1.0-*`, `AGPL-3.0-*` | For a covered modified or combined program, AGPL may require source access for users interacting with it over a network. It does not make every network service or independent bundled work subject to AGPL |
-| `LGPL-2.0-*`, `LGPL-2.1-*`, `LGPL-3.0-*` | LGPL can permit use with an independently licensed application when its conditions are met. Static linking generally requires a relinkable form of the application; dynamic linking and modifications have their own notice, source, and replacement conditions |
-| `SSPL-1.0` | Source-available terms impose service-related obligations; review its exact terms and do not treat it as an OSI-approved open-source license |
-| `Commons-Clause`, `BUSL-*`, `Elastic-2.0`, `Confluent-Community-*` | Source-available terms may restrict commercial use or distribution; not OSI-approved and incompatible with the "Free & open source" rule (PART 0 → "Licensing & Features") |
-| Unknown or unclassified license | Permission and conditions cannot be determined from attribution. Identify the actual license from an authoritative source or obtain written permission before use; never guess or override an unknown license without evidence |
-
-This denylist is the default gate for code dependencies. It does not automatically prohibit a separable manual, dataset, font, image, or other independent work distributed alongside the application under its own license. Record item-level provenance and license, preserve required notices, and verify that the license permits the actual copy, modifications, format, and distribution. If the work is adapted into or combined with project code, assess the resulting work under the applicable licenses before inclusion.
-
 ### IDEA.md Exception Path
 
-A project MAY use a denylisted crate only if **all** of:
+A project MAY use an AGPL crate only if **all** of:
 
 1. `IDEA.md` adds (or extends) the `**License exceptions:**` block under `## Business logic`, naming the crate, the upstream license, and the rationale (IDEA.md keeps exactly three top-level sections — this is a block, never a new `##` section)
-2. Record the actual licensing outcome. If the integration requires the combined application to be distributed under a copyleft license, `IDEA.md ## Project variables` adds or updates `distribution_license` and the release materials state that license. If the license permits the application code to remain MIT while the library or content stays separately licensed, record the separate terms and meet all relinking, replacement, source, notice, and other applicable conditions; do not claim the third-party work is MIT. `distribution_license` is needed only when the application distribution license changes.
+2. `IDEA.md ## Project variables` sets `distribution_license: AGPL-3.0-or-later`, and the release materials state it ("Licensing Policy")
 3. README, `LICENSE.md`, and any user-visible "About" surface are updated to reflect the actual distribution license, not just the source license
 4. `deny.toml` is updated with a scoped allow entry for the specific crate + version, not a blanket category unblock
 
-There is no other path to use a denylisted crate. Adding it to `deny.toml` without going through these steps is a spec violation.
+There is no other path to use an AGPL crate; a denied license has none. Adding it to `deny.toml` without going through these steps is a spec violation.
 
 ### Required `Cargo.toml` Metadata
 
@@ -2813,17 +2853,23 @@ The `license` field uses an SPDX expression. Do not set `license-file`; `LICENSE
 `LICENSE.md` has two regions:
 
 ```markdown
-<!-- HAND-WRITTEN: project license, upstream NOTICE files, embedded asset notices -->
+<!-- HAND-WRITTEN: the three parts of "Licensing Policy", upstream NOTICE files, embedded asset notices -->
 
-# Project License
+# 1. Source Code
 
 (MIT text here)
 
-# Embedded Assets
+# 2. Built Binaries
+
+(GPL-3.0-or-later statement, source location and GPL-3.0 text)
+
+# 3. Attributions
+
+## Embedded Assets
 
 (font / icon / locale attributions here)
 
-# Upstream NOTICE Files
+## Upstream NOTICE Files
 
 (verbatim NOTICE / COPYING from any vendored C dependency)
 
@@ -2910,7 +2956,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] All assets (fonts, icons, themes, default config, schemas, locales) are embedded at compile time
 - [ ] Dependencies are pure Rust where a viable pure-Rust crate exists (PART 5 → "Pure-Rust Library Stack"); each `*-sys` crate is justified in IDEA.md and statically linked
 - [ ] `cargo tree` was reviewed — no surprise transitive `*-sys` dependencies
-- [ ] Every copyleft or source-available code dependency has the required license review and scoped exception; `distribution_license` reflects the actual application distribution license only when that license changes (PART 11 → "License Compliance")
+- [ ] Every AGPL code dependency has the required license review and scoped exception; `distribution_license` reflects the actual application distribution license only when that license changes (PART 11 → "License Compliance")
 - [ ] User-visible licenses surface exists: CLI `--licenses`, TUI "Licenses" entry, GUI "About → Open Source Licenses" — all reading the same embedded `LICENSE.md`
 - [ ] App runs end-to-end from the binary alone on an air-gapped machine — no first-run downloads
 - [ ] No plugin or runtime extension loading from disk unless IDEA.md defines a hardened plugin contract
@@ -2979,7 +3025,7 @@ rerun the lint gate until it passes.
 - a proposed dependency would force a non-Rust source file into the build, dynamic linking into the release binary, or a runtime asset alongside the binary
 - a feature request implies shipping multiple files, an installer-only flow, or a first-run download
 - a proposed GUI toolkit only supports X11 or only supports Wayland — not both
-- a proposed copyleft or source-available code dependency — review its exact integration and obligations before adding it; independently bundled content follows the item-level provenance and license rules (PART 11 → "License Compliance")
+- a proposed AGPL or unlisted-license code dependency — review its exact integration and obligations before adding it; independently bundled content follows the item-level provenance and license rules (PART 11 → "License Compliance")
 
 ## Success Criteria
 
@@ -3079,7 +3125,7 @@ maintainer_email: {maintainer@example.com — or empty; used only if set}
 **Stored data location (per-user — see PART 4 → "Path Rule"):**
 - {What is stored at the per-user paths}
 
-**License exceptions (always present — write `none` when no denylisted or vendored-C dep is used; see PART 11 → "License Compliance"):**
+**License exceptions (always present — write `none` when no AGPL or vendored-C dep is used; see PART 11 → "License Compliance"):**
 - {crate, upstream license, rationale, `distribution_license` consequence if applicable}
 ```
 
@@ -3161,7 +3207,7 @@ maintainer_email: jane@example.com
 - Cache: `~/.cache/casjay/notes/`
 
 **License exceptions:**
-- `rusqlite` with `bundled` feature for the local notes database. Pure-Rust alternative (`limbo`) is not yet stable for production; statically vendored SQLite C is acceptable per PART 0 → "Rust-Only Application" exception path. Distribution license remains MIT.
+- `rusqlite` with `bundled` feature for the local notes database. Pure-Rust alternative (`limbo`) is not yet stable for production; statically vendored SQLite C is acceptable per PART 0 → "Rust-Only Application" exception path. The binary stays GPL-3.0-or-later.
 ```
 
 **Example 2: Feeds (TUI + CLI, consumes a remote API)**
@@ -3234,7 +3280,7 @@ maintainer_email: jane@example.com
 - Cache (article bodies, images): `~/.cache/casjay/feeds/`
 
 **License exceptions:**
-- `rusqlite` with `bundled` feature for the local feeds database. Same rationale as the Notes example. Distribution license remains MIT.
+- `rusqlite` with `bundled` feature for the local feeds database. Same rationale as the Notes example. The binary stays GPL-3.0-or-later.
 ```
 
 **Example 3: dotctl (CLI only, manages dotfiles)**
