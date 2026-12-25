@@ -2672,13 +2672,9 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 #   Custom project name / {custom_rtd_address}
 ```
 
-**License badge — use the GitHub API endpoint, not a static badge:**
+**License badge:** `LICENSE.md` holds two licenses and the attributions ("Licensing Policy"), so GitHub shows "View license" rather than one name; that is expected. The badge states both:
 
 ```markdown
-# ✅ CORRECT - GitHub can detect license
-[![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
-
-# ❌ WRONG - Static badge, GitHub cannot detect
 [![License](https://img.shields.io/badge/license-MIT%20source%20%7C%20GPL--3.0%20binaries-blue.svg)](LICENSE.md)
 ```
 
@@ -2696,13 +2692,13 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 
 `LICENSE.md` is the canonical attribution document. It MUST contain:
 
-1. **Project license text** — verbatim copy of the MIT license (or whatever IDEA.md declares), with the project's copyright line
-2. **Third-party dependency attributions** — for every direct and transitive crate in `Cargo.lock` whose license requires attribution (MIT, BSD-2/3-Clause, Apache-2.0, ISC, MPL-2.0, Zlib, BSL-1.0, OpenSSL, Unicode-DFS-2016, etc. — i.e., everything except true public domain). Public-domain / CC0-1.0 crates SHOULD still be listed for transparency
+1. **The source and binary licenses**: the `# 1. Source Code` (MIT, with the project's copyright line) and `# 2. Built Binaries` (GPL-3.0-or-later) parts of "Licensing Policy"
+2. **Third-party dependency attributions** — for every direct and transitive crate in `Cargo.lock` whose license requires attribution (MIT, BSD-2/3-Clause, Apache-2.0, ISC, MPL-2.0, Zlib, BSL-1.0, LGPL, GPL, Unicode-DFS-2016, etc. — i.e., everything except true public domain). Public-domain / CC0-1.0 crates SHOULD still be listed for transparency
 3. **Verbatim NOTICE / COPYING / LICENSE preservation** — preserve upstream notice files verbatim whenever the upstream license requires it. Two common triggers: (a) crates that vendor C code (e.g., `aws-lc-rs`, `rusqlite` with `bundled`) — preserve the upstream C project's NOTICE / COPYING / LICENSE alongside the crate's own license; (b) Apache-2.0 dependencies that ship a NOTICE file — preserve verbatim
 4. **Embedded asset notices** — fonts, icons, theme data, sample data, locale catalogs etc. that are embedded in the binary; each shipped asset's license/attribution as required by its source
 5. **Generation banner** — a header comment recording which tool generated the third-party section and from which `Cargo.lock` revision, so reviewers can tell at a glance whether the file is current
 
-**Rule:** `LICENSE.md` is generated, not hand-written, for the third-party section (see "License Compliance" below). The project license text and upstream NOTICE preservation pieces are hand-written and MUST be merged with the generated section, not overwritten by it.
+**Rule:** `LICENSE.md` is generated, not hand-written, for the third-party section (see "License Compliance" below). The source and binary license parts and the upstream NOTICE preservation pieces are hand-written and MUST be merged with the generated section, not overwritten by it.
 
 ## Embedded Datasets and Content (Provenance Before Embedding)
 
@@ -2937,7 +2933,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] `about.toml` and `about.hbs` exist at project root and `cargo-about` produces the third-party attribution section
 - [ ] `cargo-deny`, `cargo-about`, and `cargo-cyclonedx` are pre-installed in the Docker image
 - [ ] `Cargo.toml` for every workspace member sets `[package].license`, `authors`, `repository`, `description`
-- [ ] `LICENSE.md` has the hand-written region (project license, upstream NOTICE files, embedded asset notices) AND the generated region (cargo-about output) clearly delimited
+- [ ] `LICENSE.md` has the hand-written region (source and binary licenses, upstream NOTICE files, embedded asset notices) AND the generated region (cargo-about output) clearly delimited
 
 ## Implementation Checklist
 
