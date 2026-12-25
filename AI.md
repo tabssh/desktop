@@ -470,6 +470,7 @@ src/
 │   ├── tui/                # optional terminal UI
 │   └── cli/                # optional plain CLI commands/output
 ├── state/                  # app state and persistence adapters
+├── vendor/                 # OPTIONAL: vendored or patched crates ([patch.crates-io] path), never a root vendor/
 └── support/                # logging, errors, utilities
 ```
 
@@ -967,6 +968,7 @@ src/
 ├── platform/
 ├── state/
 ├── support/
+├── vendor/             # OPTIONAL: vendored or patched crates ([patch.crates-io] path), never a root vendor/
 └── ui/
     ├── gui/
     ├── tui/
