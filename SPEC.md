@@ -21,8 +21,10 @@ Android code disagree, the code wins and this section is fixed. Paths are
 under `../android/app/src/main/java/io/github/tabssh/`.
 
 A change to any format here is a coordinated change across all three repos.
-No shared test fixtures exist yet; a sibling is not compatible until it
-round-trips files produced by Android.
+A sibling is not compatible until it reads the files Android wrote in
+`../android/app/src/test/resources/fixtures/`; their passwords are in that
+folder's `README.md` and the values to find are asserted in
+`compat/SharedFixturesTest.kt`.
 
 ### Encrypted container (sync file and backup secrets)
 
