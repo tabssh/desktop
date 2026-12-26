@@ -763,6 +763,8 @@ Prefer platform-standard user directories:
 | Cache | `~/.cache/{internal_org}/{internal_name}/` | `~/Library/Caches/{internal_org}/{internal_name}/` | `%LocalAppData%\\{internal_org}\\{internal_name}\\cache\\` |
 | Logs | `~/.local/state/{internal_org}/{internal_name}/logs/` | `~/Library/Logs/{internal_org}/{internal_name}/` | `%LocalAppData%\\{internal_org}\\{internal_name}\\logs\\` |
 
+**Directories below the app's own directories are always creatable.** Any directory under the config, data, cache or log directory is created by whatever needs it, when it is missing, at any time; the app never fails merely because one is missing, and being unable to create one on a writable filesystem is a bug in the app.
+
 **Rule:** Both `{internal_name}` and `{internal_org}` anchor on-disk identifiers and stable OS-registered names (Bundle IDs, package IDs, dbus names, keychain entries, updater channels). A rename of `{project_name}` or `{project_org}` MUST NOT silently move user data or change those identifiers.
 
 ---
