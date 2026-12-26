@@ -117,6 +117,7 @@ out of scope (see §3).
 | Audit log | ✅ | 🔴 |
 | Bulk import | ✅ | 🔴 |
 | Update check | ✅ | 🔴 |
+| Emoji host key fingerprint | ✅ | 🔴 |
 | **Hardening** | | |
 | Centralised error dialog with **Copy** button | ✅ | 🔴 |
 | Crash reporter on next launch | ✅ | 🔴 |

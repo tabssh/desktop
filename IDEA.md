@@ -59,7 +59,7 @@ repo:             https://github.com/tabssh/desktop
 - SSH2 protocol: password, public key, keyboard-interactive, and OpenSSH user certificate authentication
 - Universal SSH key support: OpenSSH v1 format, PEM (PKCS#1/PKCS#8), PuTTY v2/v3; RSA (2048/3072/4096), ECDSA (P-256/P-384/P-521), Ed25519, DSA
 - In-app SSH key generation for all supported types; output: PEM (optionally passphrase-encrypted) + OpenSSH public key
-- SHA-256 fingerprints and visual emoji fingerprints (the Android sibling has no emoji format yet; it must be defined there first)
+- SHA-256 fingerprints and visual emoji fingerprints matching the Android sibling's format (`SPEC.md` → "Host key fingerprint")
 - Browser-style tabbed interface — multiple independent SSH sessions, including multiple tabs to the same host; each tab owns an independent shell channel (SSH multiplexing: sibling tabs survive when one shell exits)
 - Host key verification with TOFU and MITM detection; trust levels: UNKNOWN / ACCEPTED / VERIFIED
 - Always-on keepalive (60s interval, count-max 3); no per-profile toggle
@@ -337,7 +337,7 @@ repo:             https://github.com/tabssh/desktop
 - RFC 4251–4254 (SSH2 protocol)
 - RFC 854 (Telnet) + ECHO/SGA/TERMINAL-TYPE/NAWS options
 - RFB 3.8 (VNC); ServerFence (type 248) and inline ENC_FENCE (-312) mandatory
-- SHA-256 host key fingerprints matching the Android sibling; emoji visual fingerprints once Android defines the format
+- SHA-256 host key fingerprints + emoji visual fingerprints matching the Android sibling's format
 - POSIX/XDG directory conventions on Linux/BSD; `~/Library/` paths on macOS; `%APPDATA%` on Windows
 - OCI HTTP signatures (draft-cavage-http-signatures-08, RSA-SHA256): signing string format, `Authorization: Signature version="1",keyId="…"` header
 - Terraform `.tf` bulk import: `aws_instance` and `google_compute_instance` block extraction

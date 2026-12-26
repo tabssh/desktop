@@ -184,6 +184,20 @@ Sources: `pairing/`.
 `themes/definitions/BuiltInThemes.kt`; theme JSON from
 `themes/parser/ThemeParser.kt`.
 
+### Host key fingerprint
+
+Source: `ssh/connection/EmojiFingerprint.kt`.
+
+- Text form: `SHA256:` and the unpadded base64 of SHA-256 over the public
+  key blob, as `ssh-keygen -l` prints it
+- Emoji form: the first 72 bits of that digest, 6 bits per emoji, most
+  significant bit first, indexing the 64-emoji SAS verification table of the
+  Matrix specification (`data-definitions/sas-emoji.json`, Apache-2.0, needs
+  attribution); variation selectors as in that file
+- 12 emoji in two rows of six, separated by spaces, shown under the text form
+- Test vector: `SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU`
+  (the digest of no bytes) gives `⚽ 🔔 🐎 🦄 🌳 💡` / `🎅 ⚓ 🐰 🐱 🍄 🌽`
+
 ### Stored credentials
 
 Credentials never expire on a timer. A `passwordTTL` value in an old file is
