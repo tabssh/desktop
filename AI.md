@@ -75,6 +75,7 @@ security assumptions, and any exceptions.)
 - It MUST state which app surfaces exist: GUI, TUI, CLI, or a subset — and whether the project is an RFC protocol daemon (PART 14) or a local client/server (IPC) split (PART 2 → "Local Client/Server (IPC) Mode")
 - It MUST define user flows, stored data, trust boundaries, abuse cases, and platform constraints
 - If a security-sensitive choice is intentionally allowed, the reason MUST be documented there
+- `### Terminology` is REQUIRED when the project has words of its own, or gives a common word a narrower meaning; otherwise it is omitted. It is a table: `Term`, `Meaning` (one sentence), `Not` (words never used for it). One concept has one term, used exactly in code, commands, config keys, English UI text and docs. It never changes what a term of AI.md means and never renames what AI.md names; a project that shows users another word for one of those declares that label here.
 
 ## Migrating Existing `CLAUDE.md` Into `IDEA.md`
 
@@ -82,7 +83,7 @@ security assumptions, and any exceptions.)
 
 **What belongs in `IDEA.md`:**
 - project description / elevator pitch
-- project-specific terminology
+- project-specific terminology (under `### Terminology`)
 - project variables that can be expressed as `key: value`
 - business logic, roles, flows, constraints, trust boundaries, abuse cases, and security exceptions
 
@@ -3123,6 +3124,14 @@ maintainer_email: {maintainer@example.com — or empty; used only if set}
 
 **License exceptions (always present — write `none` when no AGPL or vendored-C dep is used; see PART 11 → "License Compliance"):**
 - {crate, upstream license, rationale, `distribution_license` consequence if applicable}
+
+### Terminology
+
+{Only when the project has terms of its own; otherwise omit this subsection.}
+
+| Term | Meaning | Not |
+|------|---------|-----|
+| {term} | {one sentence} | {words never used for it, or —} |
 ```
 
 **Rules for the example contents above:**
