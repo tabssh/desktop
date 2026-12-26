@@ -1,12 +1,12 @@
 # TabSSH Desktop
 
-Cross-platform SSH/SFTP/VNC client for developers and sysadmins. Browser-style tabbed sessions, integrated SFTP, port forwarding, hypervisor management, background host monitoring, and VNC — shipped as a single fully static Rust binary with no runtime dependencies. Desktop sibling to [TabSSH Android](https://github.com/tabssh/android), with byte-compatible sync and QR pairing.
+Cross-platform SSH/SFTP/VNC client for developers and sysadmins. Browser-style tabbed sessions, integrated SFTP, port forwarding, hypervisor management, background host monitoring, and VNC — shipped as a single fully static Rust binary with no runtime dependencies. Desktop sibling to [TabSSH Android](https://github.com/tabssh/android), built toward byte-compatible sync, backup and QR pairing.
 
 [![CI](https://github.com/tabssh/desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/tabssh/desktop/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/tabssh/desktop?label=release)](https://github.com/tabssh/desktop/releases)
 [![License](https://img.shields.io/github/license/tabssh/desktop)](LICENSE.md)
 
-> **Status (2026-08-01):** Early development. The GUI is the only runtime mode currently wired; core SSH sessions and terminal emulation are functional, while SFTP, hypervisor management, host-key verification, and several UI screens are still in progress. TUI and CLI connection modes are planned but not yet available. No stable release yet — install from source via Docker.
+> **Status (2026-08-01):** Early development. The GUI is the only runtime mode currently wired; core SSH sessions and terminal emulation are functional, while SFTP, hypervisor management, host-key verification, and several UI screens are still in progress. TUI and CLI connection modes are planned but not yet available. Sync, backup/restore and QR pairing are not implemented yet. No stable release yet — install from source via Docker.
 
 ---
 
@@ -235,7 +235,7 @@ src/
 ├── terminal/        # VT100/xterm emulator
 ├── ui/              # egui panels and widgets
 ├── storage/         # SQLite via rusqlite
-├── crypto/          # AES-GCM, PBKDF2, Argon2id, keychain
+├── crypto/          # OS keychain
 ├── config/          # app config, theme structs
 └── platform/        # OS-specific integrations
 ```

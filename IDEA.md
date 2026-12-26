@@ -59,7 +59,7 @@ repo:             https://github.com/tabssh/desktop
 - SSH2 protocol: password, public key, keyboard-interactive, and OpenSSH user certificate authentication
 - Universal SSH key support: OpenSSH v1 format, PEM (PKCS#1/PKCS#8), PuTTY v2/v3; RSA (2048/3072/4096), ECDSA (P-256/P-384/P-521), Ed25519, DSA
 - In-app SSH key generation for all supported types; output: PEM (optionally passphrase-encrypted) + OpenSSH public key
-- SHA-256 fingerprints and visual emoji fingerprints matching the Android sibling's format
+- SHA-256 fingerprints and visual emoji fingerprints (the Android sibling has no emoji format yet; it must be defined there first)
 - Browser-style tabbed interface — multiple independent SSH sessions, including multiple tabs to the same host; each tab owns an independent shell channel (SSH multiplexing: sibling tabs survive when one shell exits)
 - Host key verification with TOFU and MITM detection; trust levels: UNKNOWN / ACCEPTED / VERIFIED
 - Always-on keepalive (60s interval, count-max 3); no per-profile toggle
@@ -119,7 +119,7 @@ repo:             https://github.com/tabssh/desktop
 - OS-keychain-backed credential storage: Linux Secret Service, macOS Keychain, Windows Credential Manager — single `keyring` crate API
 - Four storage levels: Never, SessionOnly, Encrypted (default), Biometric — Biometric tier unlocks through the OS's own factor: Windows Hello (`windows-rs` credential prompt), macOS Touch ID (`LocalAuthentication` via Keychain access control), Linux `polkit`/`fprintd` where available; on platforms/hardware without a biometric factor the tier falls back to the OS keychain's own auth prompt (password/PIN), never to plaintext
 - Cipher: AES/GCM/NoPadding, 12-byte IV, 128-bit tag; hardware-backed where OS supports it
-- Auto-lock on idle; configurable TTL (default 24 hours)
+- Auto-lock on idle with a configurable timeout; stored credentials never expire on a timer
 - Passwords and private keys must never be stored in plaintext on disk or in the database
 - Clipboard auto-clear for sensitive pastes: configurable delay (seconds; 0 = disabled); suppress clipboard preview on platforms that support it
 - In-memory password lifecycle: zero credential after auth failure; zero when connection tab closes
@@ -174,7 +174,8 @@ repo:             https://github.com/tabssh/desktop
 - Auth: `POST /api2/json/access/ticket` (returns authTicket + CSRFPreventionToken); realm `user@pam` / `user@pve`
 - List nodes, list VMs (`/cluster/resources?type=vm`), power actions (start/stop/shutdown/reboot/reset)
 - Serial console: Termproxy (`POST .../termproxy` → WS ticket); graphical VNC proxy
-- Optional SSL verification bypass; TOFU TLS pinning per `pinned_cert_sha256`
+- TLS always encrypted; certificate validation optional and off by default, no leaf-certificate pins (matches Android)
+- Proxmox 7+: password login (with transient TOTP or recovery key, ticket renewed silently) or API token; console preference SPICE, then VNC, then serial
 
 *XCP-ng / XenServer (XML-RPC):*
 - Auth: `session.login_with_password`; detects HTML response → falls back to Xen Orchestra client
@@ -216,9 +217,12 @@ repo:             https://github.com/tabssh/desktop
 - VM serial console via hypervisor API — works without VM network (OS install, VMs without network)
 - Power management, snapshots, backup jobs (Xen Orchestra)
 - Reusable `HypervisorAccount` credentials (separate from per-profile inline credentials)
+- SPICE console for hypervisors exposing SPICE displays; opens virt-viewer `.vv` files and honors their SPICE HTTP CONNECT proxy
+- Snapshots on Proxmox, Xen Orchestra, VMware and libvirt (not direct XCP-ng)
+- Xen Orchestra user API token and VMware vCenter browser OIDC (PKCE) for accounts with MFA; libvirt keyboard-interactive OTP
 
 **Cloud host import**
-- DigitalOcean, Hetzner, Linode, Vultr, AWS EC2, Google Cloud Compute, Azure VMs, Oracle Cloud Infrastructure (OCI) — same 8-provider surface as the Android sibling's cloud provider management; OCI instance import reuses the API-key auth/endpoints defined under Hypervisor management (OCI), it is not a second credential model
+- DigitalOcean, Hetzner, Linode, Vultr, AWS EC2, Google Cloud Compute, Azure VMs, Oracle Cloud Infrastructure (OCI), Scaleway, UpCloud, Hostinger (beta API) — same 11-provider surface as the Android sibling: list, live state, power control, SSH connect, with no reduced provider; OCI instance import reuses the API-key auth/endpoints defined under Hypervisor management (OCI), it is not a second credential model
 - On import: connect to provider REST API, enumerate instances, create `ConnectionProfile` rows with public IP, username, port
 - Tokens stored in the OS keychain under `cloud_token_{accountId}`; never in the database
 - `CloudAccount` row stores only metadata (provider, enabled, lastRefreshAt, lastCount)
@@ -230,23 +234,36 @@ repo:             https://github.com/tabssh/desktop
 - RFB 3.8 client: same implementation as the hypervisor console path
 
 **Data management**
-- Encrypted backup and restore — BACKUP_VERSION = 3, wire format v2: each entity file `{"v":2,"items":[...]}`
-  - Entity files: connections, keys, themes, certificates, host_keys, identities, connection_groups, snippets, hypervisors, hypervisor_accounts, workspaces, cloud_accounts, macros, monitor_slots, vnc_hosts, vnc_identities, preferences, secrets
-  - `secrets.json`: all credentials exported (user controls whether to encrypt the backup file overall)
-  - Excluded from backup: tab_sessions (runtime), sync_state (per-device), audit_log (exported separately)
-  - Old v1 ZIP backups remain restorable
+- Encrypted backup and restore, archive version 4, covering everything the app stores except paste records; secrets only in a password-protected backup; version 3 archives still restore
 - Cloud sync via filesystem watch and the user's existing sync app (Nextcloud, syncthing, rclone, etc.)
-  - Wire format byte-compatible with Android sibling's `TABSSH_SYNC_V2`
-  - Header layout: `[0..32)` magic (`TABSSH_SYNC_V2` + zero padding) · `[32..64)` Argon2id salt · `[64..76)` GCM IV · `[76…]` ciphertext (GZIP-compressed JSON `SyncDataPackage`); GCM 128-bit auth tag appended by cipher
-  - KDF: Argon2id (RFC 9106 v1.3), m=64MiB, t=3, p=1, 256-bit key
-  - Three-way merge with conflict resolution UI for connections, stored_keys, themes, host_keys
-  - Last-write-wins for workspaces, snippets, identities, connection_groups, cloud_accounts, macros, monitor_slots, vnc_hosts, vnc_identities, trusted_certificates, hypervisor_profiles, hypervisor_accounts
-  - Per-entity sync toggles; 30s debounced sync-on-change
-  - Synced entities: connections, stored_keys, themes, host_keys, preferences, workspaces, snippets, identities, connection_groups, cloud_accounts, macros, monitor_slots, vnc_hosts, vnc_identities, trusted_certificates, hypervisor_profiles, hypervisor_accounts
-  - NOT synced: tab_sessions, audit_log, sync_state
-  - Cloud tokens and VNC identity passwords transferred inside the AES-GCM secrets map (never in the sync JSON plaintext)
+  - `TABSSH_SYNC_V3` (AES-256-GCM, Argon2id), byte-compatible with the Android sibling
+  - Three-way merge for connections, keys, themes and host keys; last-write-wins for everything else; newest edit wins automatically and only ties, edit-against-delete and host key mismatches are asked
+  - Conflicts recorded in a viewable Sync Log
+  - Per-entity sync toggles; 30 s debounced sync-on-change
+- Optional sync against a self-hosted TabSSH Web server (contract in `../web/SPEC.md`)
 - Bulk import: CSV, JSON, PuTTY registry/file, Terraform `.tf`
   - `ParseResult`: format detected, `List<ConnectionProfile>`, `List<String>` warnings
+- Exact formats, field names and merge rules: `SPEC.md` → "Cross-app formats"
+
+**Container host management**
+- Docker, Incus, Podman and LXC/LXD at full parity, over SSH only: no host agent, no exposed engine API port
+- Engine REST API over an SSH forward of its unix socket, falling back to the engine CLI over SSH exec
+- Containers (list, inspect, lifecycle, logs, stats, exec tab), images, volumes, networks; compose stacks on Docker and Podman; snapshots, profiles and projects on Incus and LXC/LXD
+- Paste-first compose stacks and form-based single-container run configs stored on the host
+- Registry update checks, opt-in unattended pull and recreate with rollback, compose projects updated only through compose, standalone containers only through recreate
+- Registry and custom-endpoint credentials in the OS keychain only
+
+**Further Android features**
+- Panes: up to 6 SSH/Telnet/Mosh sessions in one tab with layouts, Sync Input and saved pane groups
+- Network routes (SOCKS, HTTP, SSH jump) reusable across connections; the built-in Tor entry only where a build includes Tor
+- Telnet hosts, direct VNC hosts, port-forward rules as synced entities
+- Multiplexers include Herdr alongside tmux, screen and zellij
+- Domain and VPS renewal trackers with CSV/Markdown import and export, reminders and links to connections
+- Cluster (multi-host) commands with a terminal per host, color and pagers off, password prompts ended with an explanation
+- Recordings: transcripts and asciinema v2 casts, with a browser to view, share and delete them
+- Pastes: upload diagnostics to Cairnbin, MicroBin, Lenpaste, Stikked, Pastebin, Hastebin, dpaste, 0x0.st-style or termbin, with a local "My pastes" list
+- Update check against this repository's releases: optional daily notification and a manual check; never installs by itself
+- Debug, application and audit logs with the Android sibling's roles (debug and application logs sanitized, audit log local and unsanitized)
 
 **Audit log**
 - Optional per-connection audit log: connect/disconnect events, SSH commands (opt-in), terminal output per command (opt-in)
@@ -267,21 +284,16 @@ repo:             https://github.com/tabssh/desktop
 
 **Mobile interoperability**
 - QR pairing: desktop is the sender, phone scans and imports connections
-  - Wire format (fixed by Android sibling — do not change):
-    - `QrPayload` CBOR: `{ version: u8 = 1, salt: [u8;16], nonce: [u8;12], ciphertext: bytes }` → base64-encoded (standard or URL-safe, with or without padding) → byte-mode QR
-    - `ciphertext` = AES-256-GCM(key, nonce, CBOR(PairingPayload)); key = Argon2id(password=6-digit-code, salt, m=64MiB, t=3, p=1)
-    - Argon2id: `Params::new(64*1024, 3, 1, None)` — m in KiB (64×1024 = 65536)
-    - `PairingPayload` CBOR: `{ version: u8=1, expires_at: u64, device_label: Option<String>, connections: [ConnectionProfile], groups: [Group], identities: [Identity] }`
-    - `ConnectionProfile` in payload: no password, no private key; public-key fingerprint + OpenSSH public-key line only; includes cosmetic and behavioral fields (color_tag, env_vars, multiplexer fields, post_connect_script, use_mosh, agent_forwarding, x11_forwarding, proxy_host/port/username/auth_type)
-  - QR at ECC level L, 256×256 monochrome; cap v1 at 10 connections per QR (fits within 2,953 byte binary-mode ceiling)
-  - Must produce QRs that `ImportFromQrActivity` on Android can decode and import without modification
-  - Must pass shared test vectors committed in both repos
-  - 6-digit code: displayed separately beside the QR; 60-second TTL; countdown in UI
-  - Desktop UI: File → Pair Phone… → state machine: Idle → Selecting → Generating → Active → Expired
-  - Crates required: `qrcodegen`, `ciborium`, `argon2`, `aes-gcm`, `rand`, `base64`
-- Sync blobs must be interchangeable with the Android sibling (same TABSSH_SYNC_V2 format, same KDF)
-- Backup entity shapes must be deserializable by Android's `BackupImporter`
-- SQLite schema tracks Android sibling's Room schema (currently v27, `../android/app/src/main/java/io/github/tabssh/storage/database/TabSSHDatabase.kt`); desktop schema versions are independent integers but must carry equivalent fields
+  - Envelope and payload keys are fixed by the Android sibling: `SPEC.md` → "QR pairing"
+  - No password and no private key in the payload; public key line and fingerprint only
+  - QR at ECC level L, 256×256 monochrome; cap of 10 connections per QR (fits the 2,953 byte binary-mode ceiling)
+  - Must produce QRs that `ImportFromQrActivity` on Android decodes and imports without modification
+  - Must pass test vectors shared with Android (none exist yet)
+  - 6-digit code shown beside the QR; 60-second TTL with countdown
+  - Desktop UI: File → Pair Phone… → Idle → Selecting → Generating → Active → Expired
+  - Crates: `qrcodegen`, `ciborium`, `argon2`, `aes-gcm`, `rand`, `base64`
+- Sync blobs and backup archives interchangeable with the Android sibling
+- SQLite schema carries the same entities and fields as Android's Room schema (currently v34, `../android/app/src/main/java/io/github/tabssh/storage/database/TabSSHDatabase.kt`); desktop schema versions are independent integers
 
 **Desktop-native features (no mobile equivalent)**
 - Read `~/.ssh/` directly — keys and config without an import step (Linux/BSD/macOS: `~/.ssh/`; Windows: `%USERPROFILE%\.ssh\`)
@@ -317,15 +329,15 @@ repo:             https://github.com/tabssh/desktop
 
 ### Must be compatible with
 
-- Android sibling TABSSH_SYNC_V2 wire format (AES-256-GCM + Argon2id m=64MiB t=3 p=1; header layout and KDF params authoritative in `../android/app/src/main/java/io/github/tabssh/sync/encryption/SyncEncryptor.kt`)
-- Android sibling QR pairing payload (CBOR + AES-256-GCM + Argon2id m=64MiB t=3 p=1 + base64 byte-mode QR; `PairingDecryptor.kt` is authoritative)
-- Android sibling backup format BACKUP_VERSION = 3, wire format v2 (`{"v":2,"items":[...]}` per entity file)
+- Android sibling `TABSSH_SYNC_V3` sync format (`SPEC.md` → "Cross-app formats")
+- Android sibling QR pairing payload (CBOR + AES-256-GCM + Argon2id m=64MiB t=3 p=1 + base64 byte-mode QR)
+- Android sibling backup archive version 4 (ZIP with `manifest.json`), restoring version 3
 - OpenSSH private key v1 format, PEM PKCS#1/PKCS#8, and standard OpenSSH public-key lines
 - PuTTY key format v2 and v3 (.ppk files)
 - RFC 4251–4254 (SSH2 protocol)
 - RFC 854 (Telnet) + ECHO/SGA/TERMINAL-TYPE/NAWS options
 - RFB 3.8 (VNC); ServerFence (type 248) and inline ENC_FENCE (-312) mandatory
-- SHA-256 host key fingerprints + emoji visual fingerprints matching the Android sibling's format
+- SHA-256 host key fingerprints matching the Android sibling; emoji visual fingerprints once Android defines the format
 - POSIX/XDG directory conventions on Linux/BSD; `~/Library/` paths on macOS; `%APPDATA%` on Windows
 - OCI HTTP signatures (draft-cavage-http-signatures-08, RSA-SHA256): signing string format, `Authorization: Signature version="1",keyId="…"` header
 - Terraform `.tf` bulk import: `aws_instance` and `google_compute_instance` block extraction
