@@ -18,15 +18,15 @@
 
 **See `IDEA.md` for features, data models, and business rules.**
 
-IDEA.md is the project PLAN. AI.md (this file) is the SOURCE OF TRUTH.
+IDEA.md is the project PLAN. AI.md (this file) is the authoritative baseline; an explicit project-specific rule in SPEC.md overrides that baseline within its stated scope.
 
 | File | Role | Update When |
 |------|------|-------------|
-| **AI.md** | SOURCE OF TRUTH - implementation rules (read-only) | No — use SPEC.md for project-specific rule overrides |
-| **SPEC.md** | Project-specific rule overrides and the technical contracts of IDEA.md features that this specification does not define (such a feature is built under the full baseline and never loosens it) — created only when a rule must contradict this specification or global, or such a feature needs its contract. May be empty. SPEC.md wins over AI.md. | When a project rule must differ from this specification or global, or an IDEA.md feature needs a technical contract |
+| **AI.md** | Authoritative implementation baseline (read-only) | No — use SPEC.md for an explicit project-specific rule override |
+| **SPEC.md** | Explicit project-specific rule overrides and technical contracts for IDEA.md features this specification does not define — created only when a rule must differ from this baseline or a feature needs its contract. May be empty. An explicit override wins only within its stated scope. | When a project rule must differ from this specification or an IDEA.md feature needs a technical contract |
 | **IDEA.md** | PROJECT PLAN - must follow AI.md | Features change, project variables change |
 
-**Rule hierarchy:** SPEC.md > AI.md > any global tool configuration (`~/.claude/`, `~/.codex/`, `~/.agents/` and the like). If SPEC.md and AI.md conflict, SPEC.md wins — that is its purpose.
+**Rule hierarchy:** explicit project-specific rules in SPEC.md > the AI.md baseline within that stated scope > any global tool configuration (`~/.claude/`, `~/.codex/`, `~/.agents/` and the like). Where SPEC.md says nothing, AI.md is authoritative.
 **Rule:** If AI.md and IDEA.md conflict, AI.md wins. Fix IDEA.md.
 
 ## IDEA.md Required Layout
@@ -112,7 +112,7 @@ security assumptions, and any exceptions.)
 - This is not a suggestion document
 - There are no silent exceptions
 - If the spec says X, do X - not "improved X"
-- If something seems wrong, follow it and flag it; do not silently rewrite intent
+- If a requirement is clear but seems suboptimal, follow it and flag the concern for review. If it remains ambiguous or contradictory after reading its owning PART and applicable IDEA.md/SPEC.md sections, stop the affected work, tell the user what conflicts and ask how to proceed. Never invent an interpretation or silently deviate.
 
 ## ⚠️ CRITICAL: Align the Form, Keep the Function ⚠️
 
@@ -163,11 +163,11 @@ security assumptions, and any exceptions.)
 
 ## ⚠️ CRITICAL: Specification Outranks Global Configuration ⚠️
 
-**The project's spec files outrank every global, user-level or machine-level instruction.** The global files of an AI tool (`~/.claude/` with its `CLAUDE.md`, memory, settings, agents, skills and hooks, `~/.codex/`, `~/.agents/`, `~/.gemini/`, and any other user-level or machine-level instruction, memory, rule or agent definition a tool loads) are defaults for work that has no project specification. In a project that has `AI.md`, they never override it. `AI.md` is the source of truth; the global files are the fallback.
+**The project's spec files outrank every global, user-level or machine-level instruction.** The global files of an AI tool (`~/.claude/` with its `CLAUDE.md`, memory, settings, agents, skills and hooks, `~/.codex/`, `~/.agents/`, `~/.gemini/`, and any other user-level or machine-level instruction, memory, rule or agent definition a tool loads) are defaults for work that has no project specification. In a project with `AI.md`, global files never override the AI.md baseline or an explicit project-specific SPEC.md override. The SPEC.md override applies only within its stated scope; AI.md remains authoritative wherever SPEC.md is silent.
 
 | Rule | Detail |
 |------|--------|
-| **Order of authority** | The project's `SPEC.md`, then `AI.md`, then any global configuration. `IDEA.md` never overrides any of them |
+| **Order of authority** | An explicit project-specific override in `SPEC.md`, then the `AI.md` baseline wherever that override is silent, then any global configuration. `IDEA.md` never overrides any of them |
 | **Conflict** | When a global rule and the specification differ (commit format, comment style, directory naming, build method, tool choice, output style, anything), the specification wins, with no question to the user and no blending of the two |
 | **Silence** | A global rule applies only where the specification says nothing about the subject. Once `AI.md` or `SPEC.md` defines it, the specification's answer is the whole answer |
 | **Never loosens** | A global file never relaxes a requirement of the specification, never permits what the specification forbids and never turns a required step into an optional one. A global "ask first" or "never do X" does not cancel work the specification requires |
@@ -206,7 +206,7 @@ This specification defines **one Rust application** with shared core logic and u
 - TUI (fallback for interactive terminals)
 - CLI (fallback for non-interactive/plain execution)
 
-Single-process, single binary. The app may make outbound network calls to remote services it consumes; it does not host any.
+One product uses one shared core and runs as one process. Its default static binary contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, the GUI is a separate optional artifact built from the same application; it is not a separate client/server product. The app may make outbound network calls to remote services it consumes; it does not host any.
 
 ## ⚠️ CRITICAL: No Host Toolchain or Binary Execution
 
@@ -246,7 +246,7 @@ This project's source code is **exclusively Rust**.
 
 ## ⚠️ CRITICAL: Single Static Binary
 
-The deliverable for each supported target is **one statically linked binary** that runs without external runtime dependencies on the user's system beyond the kernel and (where applicable) display server sockets.
+The required deliverable for each supported target is **one statically linked default binary** that runs without external runtime dependencies on the user's system beyond the kernel. It contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, the separate GUI artifact in "GUI Build Separation" is an additional deliverable and may use the platform's required runtime graphics libraries.
 
 **Required build outputs per target:**
 
@@ -267,7 +267,7 @@ The deliverable for each supported target is **one statically linked binary** th
 - No `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, or wrapper-script tricks to find runtime libs
 - `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl` inside the Docker image MUST produce a binary that passes a "no unexpected dynamic deps" check (`ldd`, `otool -L`, `dumpbin /dependents`) appropriate to the target
 - X11 and Wayland are runtime-discovered display sockets, not link-time dependencies — see "X11 AND Wayland Are Both Required"
-- The GUI is not part of these static artifacts: it is the separate `gui` artifact ("GUI Build Separation")
+- The GUI is not part of the default static artifact: when IDEA.md declares a GUI, it is the separate `gui` artifact ("GUI Build Separation")
 - Plugin systems, `dlopen` of arbitrary user code, and runtime extension loading from disk are forbidden unless IDEA.md explicitly defines a hardened plugin contract
 
 ## ⚠️ CRITICAL: Self-Contained Assets
@@ -331,7 +331,7 @@ The single binary contains **everything the app needs to function**. The user is
 
 | File | Purpose | Update When |
 |------|---------|-------------|
-| **AI.md** | Implementation spec (HOW) - SOURCE OF TRUTH, read-only | No — use SPEC.md for project-specific rule overrides |
+| **AI.md** | Implementation spec (HOW) - authoritative baseline, read-only | No — use SPEC.md for explicit project-specific rule overrides |
 | **SPEC.md** | Project-specific rule overrides (optional, may be empty) | When a project rule must contradict this specification or global |
 | **IDEA.md** | Project plan (WHAT) | Features or variables change |
 | **TODO.AI.md** | Task tracking (AI-owned) | Tasks added/completed |
@@ -973,7 +973,7 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [target.aarch64-pc-windows-gnullvm]
 rustflags = ["-C", "target-feature=+crt-static"]
 ```
-- The final artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary")
+- The default release artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary"); a declared GUI also produces the separate artifact defined by "GUI Build Separation"
 - Keep the static-link rustflags in `.cargo/release-paths.toml`, which only release commands load, and name `--target` on every one of them; never put `+crt-static` in `.cargo/config.toml`, `[build] rustflags` or `RUSTFLAGS`, because a command without `--target` (`cargo test`, `cargo clippy`, a coverage run) would apply it to proc-macros and build scripts on the musl image host, which cannot build them statically. Do not set `RUSTFLAGS` because it overrides configured rustflags. The image has no MSVC toolchain, so `*-pc-windows-msvc` is not an option; use musl targets for Linux; for BSDs, use the platform's native target triple and statically link where the platform allows
 - All runtime assets are embedded at compile time; the repo's `assets/` directory is build-time input only (PART 0 → "Self-Contained Assets")
 - A static-binary self-check runs as part of CI (`ldd` on Linux musl artifacts must show "not a dynamic executable" or only kernel-vDSO; `otool -L` on macOS must show only Apple-provided frameworks; `dumpbin /dependents` on Windows GNU/static-CRT builds must show no MinGW runtime DLLs)
@@ -2711,10 +2711,10 @@ If signing or attestation is required but keys/permissions are unavailable, stop
 - Features
 - Installation
 - Usage
-- GUI/TUI/CLI mode behavior (GUI section MUST cover both X11 and Wayland)
+- Mode behavior for the surfaces declared in IDEA.md; include a GUI section only when GUI is declared, and that section MUST cover both X11 and Wayland
 - Configuration
 - Development (MUST document the Docker-based workflow — no host cargo invocations)
-- Testing (MUST show Docker-wrapped commands; GUI tests show X11 and Wayland forwarding)
+- Testing (MUST show Docker-wrapped commands; GUI tests show X11 and Wayland forwarding when GUI is declared)
 - License
 
 ### Badges
@@ -3141,7 +3141,7 @@ A compliant Rust project following this specification:
 - preserves the governance/documentation discipline of this specification
 - models a single-binary, fully self-contained Rust application built around GUI / TUI / CLI surfaces (plus the conditional RFC protocol daemon mode of PART 14 and the conditional local client/server IPC mode of PART 2)
 - ships exclusively Rust source code (small Docker shell helpers excepted)
-- produces one statically linked binary per target with all assets embedded
+- produces one default statically linked binary per target with all assets embedded, plus the separate GUI artifact when IDEA.md declares a GUI
 - runs end-to-end from the binary alone on an air-gapped machine
 - supports both X11 and Wayland on Linux/BSD when GUI is in scope
 - builds, tests, and runs only inside the project's Docker image — never on the host
