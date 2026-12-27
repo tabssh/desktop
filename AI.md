@@ -267,6 +267,7 @@ The deliverable for each supported target is **one statically linked binary** th
 - No `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, or wrapper-script tricks to find runtime libs
 - `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl` inside the Docker image MUST produce a binary that passes a "no unexpected dynamic deps" check (`ldd`, `otool -L`, `dumpbin /dependents`) appropriate to the target
 - X11 and Wayland are runtime-discovered display sockets, not link-time dependencies — see "X11 AND Wayland Are Both Required"
+- The GUI is not part of these static artifacts: it is the separate `gui` artifact ("GUI Build Separation")
 - Plugin systems, `dlopen` of arbitrary user code, and runtime extension loading from disk are forbidden unless IDEA.md explicitly defines a hardened plugin contract
 
 ## ⚠️ CRITICAL: Self-Contained Assets
@@ -876,7 +877,7 @@ This is the recommended starting point for satisfying common application needs w
 | Image decoding | `image`, `kamadak-exif`, `zune-image` | `libjpeg-sys`, `libpng-sys` |
 | TUI | `ratatui` + `crossterm` (pure Rust on Windows / Unix) | `ncurses-rs` (links system ncurses) |
 | Clipboard | `arboard` (pure-Rust on Linux via `x11rb` + Wayland data-device protocol; native APIs on macOS / Windows) | `clipboard` crate variants that link `libxcb` / GTK |
-| Desktop notifications | `notify-rust` (pure-Rust D-Bus on Linux/BSD; native APIs on macOS / Windows) | `libnotify-sys` |
+| Desktop notifications | `notify-rust` on Linux / BSD (pure-Rust D-Bus) and Windows; `osascript` (`display notification`) on macOS | `libnotify-sys`; `notify-rust` on macOS (compiles Objective-C) |
 | File / save / open dialogs | `rfd` configured with the pure-Rust XDG portal backend on Linux | GTK-based `rfd` backend, `tinyfiledialogs-sys` |
 | Theme detection | Linux / BSD: the freedesktop settings portal (`org.freedesktop.appearance` `color-scheme`) read through `zbus` 6.9 or newer; Windows: the registry through `windows-sys`; macOS: `defaults read -g AppleInterfaceStyle` | `dark-light`, `mundy` (both pull `zbus` 5, RUSTSEC-2026-0724), system polling that links GUI C libs |
 | Secrets storage | `secret-service` 6 or newer (Linux/BSD freedesktop Secret Service via D-Bus, on `zbus` 6.9 or newer), `security-framework` (Apple), `windows`/`windows-sys` (Windows) | `libsecret`, `libgnome-keyring`, `kwallet`, `keytar` |
@@ -1070,6 +1071,22 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 
 **Operator-side install (the fourth exception).** `--service --install` (PART 4) and the packages and installers (PART 5) place the binary at the service path (`/usr/local/bin/{project_name}`) on the machine that will run it. That is the operator's action on their own system: AI sessions and development workflows never run it on the development machine, and the rules above stay in force there.
 
+## GUI Build Separation
+
+**A GUI loads the platform's graphics libraries at run time, which a static binary cannot do on Linux, so the GUI is compiled out of every default build.** This is the one exception to "Single Static Binary".
+
+| Artifact | Contents |
+|----------|----------|
+| `{project_name}-{os}-{arch}` | Built without the `gui` cargo feature: static, CLI and TUI; a forced GUI mode reports `gui_unavailable` and never degrades |
+| `{project_name}-gui-{os}-{arch}` | The same program with the GUI, built with `--features gui` for Linux (`{arch}-unknown-linux-gnu` through `cargo zigbuild`, dynamically linked), macOS and Windows only, never BSD |
+
+- Every release job and every release target of the Makefile that builds the default artifact also builds the GUI artifact when GUI code exists, and uploads it beside the default one with the same checksums
+- A project whose IDEA.md declares the GUI as its only surface ships the GUI artifact as its deliverable
+- Linux: a crate that would link a system library at build time is used in its run-time loading mode (for Slint's `fontique`, the `fontconfig-dlopen` feature); nothing is linked at build time
+- Windows: `x86_64-pc-windows-gnu` GUI builds use `cargo build` (the MinGW linker has the DirectX libraries), `aarch64-pc-windows-gnullvm` uses `cargo zigbuild` (the toolchain image provides them)
+- GUI packaging (MSI, DMG, AppImage, deb, rpm) wraps the GUI artifact
+- An update never replaces one artifact with the other
+
 ## Release Artifacts
 
 - Primary binary follows the naming schema `{project_name}-{platform}-{arch}{.ext}` defined in PART 2 → "Binary Model" — single statically linked file, `-musl`/vendor/ABI tokens stripped
@@ -1079,7 +1096,7 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 - Include two aggregate checksum files covering every other published asset — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets; neither manifest is included in either list, and both use the same pre-captured asset list; never per-artifact sidecar files
 - Include release notes that describe actual changes
 - Include an SBOM (always — generated via `cargo-cyclonedx`; see PART 10 → "Suggested CI Steps" for the invocation, PART 11 → "Required Tooling" for the tool pin). Include provenance/attestation via `actions/attest-build-provenance` when the release platform supports it; always set `provenance: false` on `docker/build-push-action` steps
-- If GUI packaging exists (MSI, DMG, AppImage, deb, rpm, etc.), the package wraps the same single static binary plus desktop integration metadata; package metadata lives in `packaging/`
+- If GUI packaging exists (MSI, DMG, AppImage, deb, rpm, etc.), the package wraps the GUI artifact ("GUI Build Separation"), or the static binary for a package without a GUI, plus desktop integration metadata; package metadata lives in `packaging/`
 
 ## Docker Rule
 
@@ -1114,7 +1131,7 @@ docker/
 - Cross-compile linker: `mingw-w64-gcc` (Windows GNU), `zig` (cargo-zigbuild), `binaryen` (WASM optimisation)
 - `perf` — Linux performance counters, required by `flamegraph`/`samply` for profiling
 - Cross-compile targets: musl Linux (x86_64, aarch64, i686, armv7, riscv64), glibc Linux (x86_64, aarch64, i686, armv7, arm, riscv64, ppc64le, s390x), Windows GNU (x86_64, i686, aarch64), macOS (x86_64, aarch64), FreeBSD, WebAssembly (wasm32-unknown-unknown, wasip1, wasip2, emscripten), embedded ARM/RISC-V, Android (aarch64)
-- macOS targets link against the image's hand-written stub frameworks at `SDKROOT` (`CoreFoundation`, `Foundation`, `IOKit`, `OpenDirectory`, `Security`, `SystemConfiguration`, `libobjc`). No Apple SDK is downloaded, copied or needed. A stub lists only the symbols the allowed crates link: a missing framework or symbol is added to the toolchain image, never to the project
+- macOS targets link against the image's hand-written stub frameworks at `SDKROOT` (`AppKit`, `ApplicationServices`, `Carbon`, `CoreFoundation`, `CoreGraphics`, `CoreText`, `CoreVideo`, `Foundation`, `IOKit`, `Metal`, `OpenDirectory`, `OpenGL`, `QuartzCore`, `Security`, `SystemConfiguration`, `libobjc`). No Apple SDK is downloaded, copied or needed. A stub lists only the symbols the allowed crates link: a missing framework or symbol is added to the toolchain image, never to the project. A crate that compiles Objective-C cannot build, because there are no Apple headers
 - `cargo-audit`, `cargo-deny`, `cargo-tarpaulin`, `cargo-llvm-cov`, `grcov` — security and coverage
 - `cargo-nextest`, `cargo-make`, `just` — testing and task runners
 - `cargo-zigbuild`, `cross`, `cargo-ndk` — cross-compilation runners
@@ -2020,6 +2037,7 @@ Plugin downloads are an additional case and apply only when IDEA.md defines a ha
 - Renovate only updates the SHA; the **runtime-still-supported** verification (e.g., node24 vs deprecated runtimes) remains a manual check on every SHA bump (PART 10 → "Third-party Action Pinning")
 - Security advisories are blockers until triaged
 - Run `cargo audit` as part of CI to catch known vulnerabilities
+- **Reviewed advisory exception:** an advisory with no fixed release reachable through a crate this document requires is listed in `deny.toml` `[advisories] ignore` and `.cargo/audit.toml` with its ID, the reason, the crate that pulls it in and a review date at most 180 days ahead; an expired date fails the gate. Known case: RUSTSEC-2026-0724 through `accesskit_unix` (`zbus` 5, no AccessKit release on `zbus` 6 yet: upstream issue 927) is listed only while `cargo tree -i zbus@5` shows no other path to it
 
 ## Telemetry Rule
 
@@ -3540,7 +3558,9 @@ daemon:
 | Rule | Detail |
 |------|--------|
 | **Disabled = no HTTP listener** | When `sidecar.enabled: false` (default), the daemon opens no HTTP socket at all |
-| **Same contract as the server specs** | When enabled, the sidecar serves `/server/healthz` and `/server/metrics/{service}` for `prometheus`, `grafana`, and `loki` with the exact JSON shapes, status semantics, and per-service bearer-token auth defined by the API/SERVER specifications. The Loki route returns only local sink delivery status and never proxies Loki queries or log pushes |
+| **Health route** | `GET /server/healthz`, no token: JSON `{"status": "healthy"|"degraded"|"unhealthy", "version": "...", "uptime": "...", "timestamp": "RFC 3339"}`; `200` for `healthy` and `degraded`, `503` for `unhealthy` |
+| **Metrics routes** | `GET /server/metrics/{service}`: `prometheus` is the text exposition of every metric, `grafana` an importable dashboard JSON covering those metrics, `loki` a JSON delivery status of the local Loki sink (`enabled`, `last_success`, `last_error`) with no log content, URL or credential. Another service name is `404` |
+| **Metrics auth** | Each service has its own bearer token (`daemon.sidecar.token.{service}`), generated on first start when unset, stored `0600` and compared in constant time; a missing or wrong token is `401`. The sidecar never proxies Loki queries or log pushes |
 | **Loopback bind** | `127.0.0.1` by default; binding a non-loopback address requires explicit config |
 | **Never on protocol sockets** | Health/metrics never ride the protocol listeners — even when the daemon's protocol is HTTP itself, the sidecar is a separate listener |
 
@@ -3566,6 +3586,6 @@ daemon:
 - [ ] `--config-test` validates the config and exits 0 (valid) or 78 (invalid)
 - [ ] Privileged ports use bind-then-drop; the daemon never runs steady-state as root
 - [ ] IPv4+IPv6 listeners with IANA defaults, all configurable
-- [ ] Sidecar is OFF by default; when enabled it binds loopback and matches the server specs' healthz and `prometheus`, `grafana`, and `loki` metrics contracts
+- [ ] Sidecar is OFF by default; when enabled it binds loopback and matches the health and metrics contracts of "Health & Metrics Sidecar"
 - [ ] Transaction logs use the protocol's standard format; console is silent in normal operation
 - [ ] Interop smoke tests pass against real clients in Docker
