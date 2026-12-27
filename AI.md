@@ -261,6 +261,7 @@ The deliverable for each supported target is **one statically linked binary** th
 
 **Rules:**
 - No `glibc` runtime dependency on Linux release artifacts — musl by default. BSD release artifacts use the platform's native libc and are statically linked where the platform allows.
+- A BSD artifact may link the base system libc dynamically where the build environment has no static libraries for it; the static rule is about third-party libraries. It is cross-compiled in the Docker image when the image can link the target, and otherwise built and tested inside a QEMU/KVM guest of that BSD, the one toolchain environment allowed besides Docker, never on the host
 - No third-party `.so` / `.dylib` / `.dll` shipped alongside the binary
 - The static check, for every release target: On Linux musl, `readelf -d` shows no `NEEDED` entry and `readelf -l` shows no interpreter (a `static-pie` or statically linked ELF). A Windows executable imports only system DLLs (`KERNEL32`, `ADVAPI32`, `bcrypt`, `ntdll` and the `api-ms-win-*` Universal CRT forwarders), never a mingw runtime DLL or a third-party DLL. macOS and BSD follow the platform lines of the single-static-binary rule. A crate that vendors C is allowed when the release binary of every target passes this check; it was verified in `casjaysdev/rust:latest` for `rustls` with `aws-lc-rs` and `prefer-post-quantum` (`x86_64-unknown-linux-musl` static-pie, `aarch64-unknown-linux-musl` statically linked through `cargo zigbuild`, `x86_64-pc-windows-gnu` with system DLLs only; `aarch64-pc-windows-gnullvm` with system DLLs only).
 - No `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, or wrapper-script tricks to find runtime libs
@@ -613,6 +614,7 @@ Choose GUI when **all** are true:
 - the process is **not** running in SSH/MOSH/remote-shell style contexts
 - a desktop/session display stack is available
 - the invocation is interactive enough for windowed UX
+- `TERM` is not `dumb`: a dumb terminal gets no automatic GUI (an explicit GUI request still forces it)
 
 **Treat these as remote-shell / non-local GUI blockers:**
 - `SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`
@@ -643,7 +645,7 @@ Choose TUI when GUI is not selected and **all** are true:
 - `TERM=dumb`
 - stdout or stdin is not a TTY
 - `CI=true` or similar automation context
-- `NO_COLOR=1` or another plain-output requirement **when the TUI depends on color/alternate-screen/cursor control**
+- a non-empty `NO_COLOR` or another plain-output requirement **when the TUI depends on color/alternate-screen/cursor control**
 - explicit `--plain`, `--json`, `--quiet`, or script-oriented modes
 
 ### CLI
@@ -684,7 +686,7 @@ pub fn detect_ui_mode(env: &Env, caps: &Capabilities) -> UiMode {
         || caps.local_windows_session
         || caps.local_macos_session;
 
-    if caps.gui_supported && !remote_shell && display_available && caps.interactive_launch {
+    if caps.gui_supported && !env.is("TERM", "dumb") && !remote_shell && display_available && caps.interactive_launch {
         return UiMode::Gui;
     }
 
@@ -692,7 +694,7 @@ pub fn detect_ui_mode(env: &Env, caps: &Capabilities) -> UiMode {
         || !caps.stdout_tty
         || env.is("TERM", "dumb")
         || env.truthy("CI")
-        || (env.truthy("NO_COLOR") && caps.tui_requires_formatting)
+        || (env.non_empty("NO_COLOR") && caps.tui_requires_formatting)
         || caps.machine_output_requested;
 
     if caps.tui_supported && !plain_or_noninteractive {
@@ -876,8 +878,8 @@ This is the recommended starting point for satisfying common application needs w
 | Clipboard | `arboard` (pure-Rust on Linux via `x11rb` + Wayland data-device protocol; native APIs on macOS / Windows) | `clipboard` crate variants that link `libxcb` / GTK |
 | Desktop notifications | `notify-rust` (pure-Rust D-Bus on Linux/BSD; native APIs on macOS / Windows) | `libnotify-sys` |
 | File / save / open dialogs | `rfd` configured with the pure-Rust XDG portal backend on Linux | GTK-based `rfd` backend, `tinyfiledialogs-sys` |
-| Theme detection | `dark-light` (pure Rust) | system polling that links GUI C libs |
-| Secrets storage | `secret-service` (Linux/BSD freedesktop Secret Service via D-Bus), `security-framework` (Apple), `windows`/`windows-sys` (Windows) | `libsecret`, `libgnome-keyring`, `kwallet`, `keytar` |
+| Theme detection | Linux / BSD: the freedesktop settings portal (`org.freedesktop.appearance` `color-scheme`) read through `zbus` 6.9 or newer; Windows: the registry through `windows-sys`; macOS: `defaults read -g AppleInterfaceStyle` | `dark-light`, `mundy` (both pull `zbus` 5, RUSTSEC-2026-0724), system polling that links GUI C libs |
+| Secrets storage | `secret-service` 6 or newer (Linux/BSD freedesktop Secret Service via D-Bus, on `zbus` 6.9 or newer), `security-framework` (Apple), `windows`/`windows-sys` (Windows) | `libsecret`, `libgnome-keyring`, `kwallet`, `keytar` |
 | Local SQL | accept `rusqlite` with the `bundled` feature (statically vendors SQLite C, IDEA.md exception); evaluate `limbo` once stable for a fully Rust SQLite-compatible engine | `libsqlite3-sys` linking system SQLite |
 | Networking primitives | `tokio` / `async-std` / std `net` types | — |
 | Process / IPC | `interprocess` (cross-platform Unix-socket / named-pipe abstraction in pure Rust) | C-linked IPC bindings |
@@ -1112,6 +1114,7 @@ docker/
 - Cross-compile linker: `mingw-w64-gcc` (Windows GNU), `zig` (cargo-zigbuild), `binaryen` (WASM optimisation)
 - `perf` — Linux performance counters, required by `flamegraph`/`samply` for profiling
 - Cross-compile targets: musl Linux (x86_64, aarch64, i686, armv7, riscv64), glibc Linux (x86_64, aarch64, i686, armv7, arm, riscv64, ppc64le, s390x), Windows GNU (x86_64, i686, aarch64), macOS (x86_64, aarch64), FreeBSD, WebAssembly (wasm32-unknown-unknown, wasip1, wasip2, emscripten), embedded ARM/RISC-V, Android (aarch64)
+- macOS targets link against the image's hand-written stub frameworks at `SDKROOT` (`CoreFoundation`, `Foundation`, `IOKit`, `OpenDirectory`, `Security`, `SystemConfiguration`, `libobjc`). No Apple SDK is downloaded, copied or needed. A stub lists only the symbols the allowed crates link: a missing framework or symbol is added to the toolchain image, never to the project
 - `cargo-audit`, `cargo-deny`, `cargo-tarpaulin`, `cargo-llvm-cov`, `grcov` — security and coverage
 - `cargo-nextest`, `cargo-make`, `just` — testing and task runners
 - `cargo-zigbuild`, `cross`, `cargo-ndk` — cross-compilation runners
@@ -1686,7 +1689,7 @@ When `NO_COLOR` is set and non-empty, disable all ANSI color and emoji output: p
 | local desktop with display | allowed | fallback | fallback |
 | SSH with TTY | no auto-GUI | allowed if terminal capable | fallback |
 | `TERM=dumb` | no auto-GUI | avoid | use CLI |
-| `NO_COLOR=1` | GUI unaffected unless project says otherwise | avoid color-dependent TUI | prefer CLI/plain |
+| `NO_COLOR` non-empty | GUI unaffected unless project says otherwise | avoid color-dependent TUI | prefer CLI/plain |
 | stdout piped | avoid GUI | avoid TUI | use CLI |
 
 ### Color Enablement Precedence
@@ -1963,7 +1966,7 @@ Note the process still terminates via the platform's abort signal (exit code `13
 
 ## Directory Naming
 
-**Plural** — all directories use plural names (`handlers/`, `models/`, `routes/`, `utils/`). Rust module directories follow the same rule — `src/handlers/mod.rs` not `src/handler/mod.rs`. Tooling dirs are also plural (`scripts/`, `tests/`, `completions/`).
+**Plural** — all directories use plural names (`handlers/`, `models/`, `routes/`, `utils/`). Rust module directories follow the same rule — `src/handlers/mod.rs` not `src/handler/mod.rs`. Tooling dirs are also plural (`scripts/`, `tests/`, `completions/`). Fixed exceptions, as in the layouts: a directory named for one subsystem or surface keeps its singular name (`app/`, `cli/`, `client/`, `config/`, `gui/`, `platform/`, `server/`, `tui/`, `ui/`, `vendor/` and the like); a directory that holds many items of one kind is plural.
 
 ## Performance Rules
 
@@ -1985,7 +1988,7 @@ Note the process still terminates via the platform's abort signal (exit code `13
 - Validate all untrusted input
 - Prefer safe Rust and audited crates
 - Use `rustls` for TLS. On macOS and Windows, the platform-native TLS APIs (`security-framework` on Apple, Schannel via `windows`/`windows-sys` on Windows) are also acceptable since they reach the OS through Apple frameworks / Windows system DLLs that are already in our allowed runtime set. On Linux/BSD, do **not** fall back to GnuTLS or system OpenSSL — they would require a `*-sys` exception per PART 0, and `rustls` covers the use case
-- **Post-quantum key exchange:** enable `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it) on every listener and every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it; `aws-lc-rs` (pre-granted above) vendors C, which is allowed because every release target still passes the static check. Every crate that brings its own TLS uses the same provider (`reqwest` 0.13 with `rustls-no-provider`, the app installing the provider once at start with `rustls::crypto::aws_lc_rs::default_provider().install_default()`), so `cargo tree -i ring` prints nothing. The project never removes the hybrid group from a configuration that has it. Symmetric keys and hash outputs are 256-bit (AES-256-GCM, SHA-256), which keeps about 128 bits against a quantum attacker, so they stay and no 128-bit key is used for anything that must last. A stored or signed object names its algorithm so it can change later, and a post-quantum algorithm is used as a hybrid with the classical one. A test starts a listener, connects with a client that offers `X25519MLKEM768` and asserts that group is negotiated, a client offering only classical groups still connects, and the static check runs on the release binary (the "Post-Quantum Readiness" section of the server templates).
+- **Post-quantum key exchange:** enable `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it) on every listener and every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it; `aws-lc-rs` (pre-granted above) vendors C, which is allowed because every release target still passes the static check. Every crate that brings its own TLS uses the same provider (`reqwest` 0.12 with `rustls-tls-webpki-roots-no-provider`, as the HTTP client row says, the app installing the provider once at start with `rustls::crypto::aws_lc_rs::default_provider().install_default()`), so `cargo tree -i ring` prints nothing. The project never removes the hybrid group from a configuration that has it. Symmetric keys and hash outputs are 256-bit (AES-256-GCM, SHA-256), which keeps about 128 bits against a quantum attacker, so they stay and no 128-bit key is used for anything that must last. A stored or signed object names its algorithm so it can change later, and a post-quantum algorithm is used as a hybrid with the classical one. A test starts a listener, connects with a client that offers `X25519MLKEM768` and asserts that group is negotiated, a client offering only classical groups still connects, and the static check runs on the release binary (the "Post-Quantum Readiness" section of the server templates).
 - Use `secrecy` for in-memory secret handling
 - For OS-level secret storage, use pure-Rust crates that speak the platform protocol directly: `secret-service` (Linux/BSD freedesktop Secret Service over D-Bus), the `security-framework` Rust binding to Apple frameworks (counts as an Apple-frameworks dependency, not third-party C), and the `windows` / `windows-sys` crates for Windows DPAPI / Credential Manager. Do **not** link to `libsecret` / `libgnome-keyring` / `kwallet` directly — those would be `*-sys` C deps and would need an IDEA.md exception per PART 0 → "Rust-Only Application"
 
@@ -3560,7 +3563,7 @@ daemon:
 - [ ] All wire behavior traces to the declared RFCs; no invented commands, replies, or framing
 - [ ] `serve` runs foreground in CLI mode; no self-daemonization
 - [ ] SIGTERM drains gracefully within `shutdown_timeout`; SIGHUP reloads config/certs without dropping sessions; an invalid reload keeps the old config running
-- [ ] `--config-test` validates the config and exits 0/1
+- [ ] `--config-test` validates the config and exits 0 (valid) or 78 (invalid)
 - [ ] Privileged ports use bind-then-drop; the daemon never runs steady-state as root
 - [ ] IPv4+IPv6 listeners with IANA defaults, all configurable
 - [ ] Sidecar is OFF by default; when enabled it binds loopback and matches the server specs' healthz and `prometheus`, `grafana`, and `loki` metrics contracts
