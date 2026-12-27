@@ -2873,10 +2873,16 @@ allow = [
   "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later",
 ]
 # root certificate data only, never a blanket allow; LICENSE.md carries the agreement text
-exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]
+exceptions = [
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+  # font data embedded by the GUI
+  { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
 ```
 
 An AGPL crate IDEA.md names gets its own per-crate entry in `exceptions`, never a blanket allow.
+
+**Embedded fonts.** `epaint_default_fonts` (the `default_fonts` of `egui`) is font data under `OFL-1.1` and `Ubuntu-font-1.0`. Both are allowed for that crate only, in `deny.toml` and in `about.toml` (`[epaint_default_fonts] accepted = [...]`); `LICENSE.md` carries their texts.
 
 ## License Compliance
 
@@ -2903,11 +2909,18 @@ The lists are in "Licensing Policy"; this section covers the tooling that enforc
 ```toml
 # deny.toml
 [licenses]
-exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]
+exceptions = [
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+  # font data embedded by the GUI
+  { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
 
 # about.toml
 [webpki-roots]
 accepted = ["CDLA-Permissive-2.0"]
+
+[epaint_default_fonts]
+accepted = ["OFL-1.1", "Ubuntu-font-1.0"]
 ```
 
 ### IDEA.md Exception Path
