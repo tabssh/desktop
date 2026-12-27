@@ -600,8 +600,6 @@ Distribution artifact names follow the schema:
 2. **TUI**
 3. **CLI**
 
-**Conditional protocol daemon (PART 14):** automatic mode detection never starts a network daemon. A no-TTY/no-display/no-command launch remains in CLI mode; only the explicit `{project_name} serve` entrypoint (including a service unit configured to invoke it) starts the declared RFC protocol daemon. That foreground service stays in CLI mode as required by PART 14. A local client/server IPC split remains governed by PART 2 and does not enter daemon mode.
-
 **Override priority is:**
 1. explicit CLI flag / subcommand (`--ui gui|tui|cli`, `gui`, `tui`, `cli`, etc.)
 2. config file value
