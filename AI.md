@@ -208,7 +208,7 @@ This specification defines **one Rust application** with shared core logic and u
 - TUI (fallback for interactive terminals)
 - CLI (fallback for non-interactive/plain execution)
 
-One product uses one shared core and runs as one process. Its default static binary contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, the GUI is a separate optional artifact built from the same application; it is not a separate client/server product. The app may make outbound network calls to remote services it consumes. It opens no network listener unless IDEA.md declares the conditional RFC protocol server daemon; that daemon is an inbound service governed by PART 14. A local client/server split is IPC governed by PART 2, not a network daemon.
+The primary application program uses one shared core and runs as one process per invocation. Its default static binary contains the declared CLI/TUI surfaces. When IDEA.md declares GUI, a GUI-enabled build of the same application provides GUI/TUI/CLI; this is an artifact of the same product, not a separate client/server product. A declared `{project_name}-agent` is a separate optional process. The app may make outbound network calls to remote services it consumes. It opens no network listener unless IDEA.md declares the conditional RFC protocol server daemon; that daemon is an inbound service governed by PART 14. A local client/server split is IPC governed by PART 2, not a network daemon.
 
 ## ⚠️ CRITICAL: No Host Toolchain or Binary Execution
 
@@ -431,9 +431,9 @@ Getting code correct on the first try is much harder than iterating with feedbac
 
 **Definition of done:** a unit of work is done only when it is committed and pushed, never when files are merely edited. In a project directory with no Git metadata (no `.git`), nothing can be committed or pushed: the work is done when the same review, gates and `TODO.AI.md` update pass, and the report says nothing was committed because the directory is not a Git checkout. No git command, `git init` included, is run there. The main instance (an instance started as an agent included) reviews the full diff, runs all project-defined local test and lint/quality gates for every unit of work before any commit, regardless of task type or files changed (CI filters and `[skip ci]` only affect provider workflows and never waive local gates), makes `TODO.AI.md` true, writes and re-reads `COMMIT_MESS`, runs `gitcommit` after the branch gate passes, and checks that the push succeeded and, if CI ran, that it is green (a filtered or skipped workflow never replaces the local gates). A subagent's report is a hand-back: the main instance runs these steps right after it, without waiting for the user. It stops earlier ONLY for a failed branch gate, a gate or hook it cannot fix (reported with the check, its output and what was tried; a hook block is never bypassed automatically), a decision only the user can make (one specific question), an explicit wait or approval rule, or a destructive action needing confirmation, and it names the reason. It never ends at "edits finished" or with a message telling the user to commit.
 
-**Who commits:**A project built from this template is incomplete until every applicable requirement in this AI.md is implemented, every specified test and validation gate passes, and every applicable final checklist item is complete. A failed test or gate blocks commit. Never delete, skip, weaken, or bypass a test or gate just to make it pass; fix the implementation or a demonstrated defect in the test/spec while preserving the intended coverage. Commit only after all required checks and checklist items pass.
+A project built from this template is incomplete until every applicable requirement in this AI.md is implemented, every specified test and validation gate passes, and every applicable final checklist item is complete. A failed test or gate blocks commit. Never delete, skip, weaken, or bypass a test or gate just to make it pass; fix the implementation or a demonstrated defect in the test/spec while preserving the intended coverage. Commit only after all required checks and checklist items pass.
 
- only the main session runs `gitcommit` or writes `COMMIT_MESS`. Agents and subagents never commit or push, never write `COMMIT_MESS`, and never run `make`, tests, lint or any gate — they edit their scoped files and report back; the main session reviews the full diff, runs the gates once and commits.
+**Who commits:** only the main session runs `gitcommit` or writes `COMMIT_MESS`. Agents and subagents never commit or push, never write `COMMIT_MESS`, and never run `make`, tests, lint or any gate — they edit their scoped files and report back; the main session reviews the full diff, runs the gates once and commits.
 
 **Push behavior:** push is immediate and irreversible, and `gitcommit` creates the remote repository when it does not exist yet. To skip pushing, `touch .no_push` (confirm with the user first). If the push fails offline, run `gitcommit --dir {dir} push` later — do not recreate `COMMIT_MESS`.
 
@@ -518,6 +518,7 @@ src/
 | Binary | Status | Purpose |
 |--------|--------|---------|
 | `{project_name}` | REQUIRED | Default primary application binary — single statically linked artifact |
+| `{project_name}-agent` | OPTIONAL | Separate agent process, built and shipped only when IDEA.md declares it |
 | `src/bin/*` helpers | DISCOURAGED | Permitted only when IDEA.md justifies a real auxiliary tool; each helper is itself a single static binary |
 
 **Binary naming rules:**
@@ -556,16 +557,18 @@ Distribution artifact names follow the schema:
 **Other rules:**
 - Local (in-tree) primary binary name: `{project_name}` (no platform/arch suffix during local development inside the Docker image)
 - If optional helper binaries exist, use `{project_name}-{tool}` for the in-tree name and `{project_name}-{tool}-{platform}-{arch}{.ext}` for distribution
+- When IDEA.md declares a separate agent, its in-tree and distribution names are `{project_name}-agent` and `{project_name}-agent-{platform}-{arch}{.ext}`; it is not a separate CLI binary, and its runtime name in help/version output follows the actual executable name if renamed
 - Checksums are published as two aggregate files per release — `sha256.txt` and `sha512.txt` — covering every other published asset in standard `sha256sum`/`sha512sum` format (`{hash}  {filename}` per line); neither manifest includes itself or the other manifest, and both use the same pre-captured asset list after all other assets are staged; never per-artifact sidecar files
 
 **Single-binary rule:** the default user experience is "download one file, run it." The primary binary MUST be self-sufficient (PART 0 → "Self-Contained Assets"). Helper binaries are not a substitute for putting features into the primary binary; if a feature can live behind a CLI subcommand of the primary binary, it MUST.
 
 ## GUI/TUI/CLI Capability Rule
 
-- A project may implement one, two, or all three surfaces
+- When IDEA.md declares GUI, the application provides all three GUI, TUI and CLI surfaces through the same application program; the GUI build artifact includes all three surfaces
+- Without GUI, IDEA.md declares which of TUI and CLI the primary application binary provides
 - If GUI exists, it is the preferred interactive experience on capable local desktops
 - If TUI exists, it is the preferred interactive fallback for capable terminals
-- CLI is the universal fallback and the default for automation/non-interactive use
+- CLI is the universal fallback and the default for automation/non-interactive use; it is a surface of `{project_name}`, never a `{project_name}-cli` artifact
 - IDEA.md MUST declare which surfaces are actually in scope
 
 ## Submit Actions (GUI / TUI)
@@ -846,7 +849,7 @@ In doubt, do not delete: report the wrong type. The reverse never applies: a dir
 |------|-------------|
 | Rust edition | Use the current stable Rust edition declared in `Cargo.toml` |
 | Toolchain channel | Stable by default; toolchain version pinned in `rust-toolchain.toml` |
-| Targets | Static targets pre-installed in the Docker image: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, Windows GNU targets (`x86_64-pc-windows-gnu`, `aarch64-pc-windows-gnullvm`) with `+crt-static` — the image ships no MSVC toolchain, so `*-pc-windows-msvc` is NOT buildable — Apple Silicon + x86_64 macOS. `x86_64-unknown-freebsd` is pre-installed; other BSD targets (`netbsd`, `openbsd`, aarch64 equivalents) are opt-in via `rustup target add` when IDEA.md declares them in scope (PART 0 → "Single Static Binary") |
+| Targets | Static targets pre-installed in the Docker image: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, Windows GNU targets (`x86_64-pc-windows-gnu`, `aarch64-pc-windows-gnullvm`) with `+crt-static` — the image ships no MSVC toolchain, so `*-pc-windows-msvc` is NOT buildable — Apple Silicon + x86_64 macOS. `x86_64-unknown-freebsd` is pre-installed. An additional BSD target is in scope only when the pinned toolchain publishes its `rust-std` component or the project defines and tests a `build-std` or native-guest build procedure. Verify support against the pinned toolchain's official manifest; `rustup target add` alone does not make an unpublished target buildable. Include each supported BSD target in the build and CI matrices (PART 0 → "Single Static Binary") |
 | Formatting | `rustfmt` is required; default `max_width = 100` — do not override without a `rustfmt.toml` |
 | Linting | `clippy` is required |
 | Testing | `cargo test` is required |
@@ -942,6 +945,8 @@ Bare `cargo …` invocations on the host are forbidden by PART 0 → "No Host To
 **Test host and static linking.** The image's host is `x86_64-unknown-linux-musl`, and a static-linked host cannot build proc-macro crates (Cargo stops with "cannot produce proc-macro for `...` as the target `x86_64-unknown-linux-musl` does not support these crate types"). `+crt-static` therefore lives only in `.cargo/release-paths.toml`, read only by the release build that names `--target`; `cargo test`, `cargo clippy` and `cargo llvm-cov` never pass that file and set no static flag in `RUSTFLAGS`, `[build] rustflags` or an unconditional `[target.*]` entry. Verified in the image: a crate using `askama` tests green with no flag, and fails with the error above under `RUSTFLAGS="-C target-feature=+crt-static"`. Procedural macros, `build.rs` scripts and their build-dependencies are HOST tools, not part of the runtime target: they build on that dynamic host, so a rule such as "every crate compiles with `--target x86_64-unknown-linux-musl`" covers only the code that ships in the binary.
 
 ## Build Rules
+
+When IDEA.md declares a separate agent, build it as `{project_name}-agent` for each supported target with the same version and source-path metadata as the primary application. Keep it as a distinct process artifact; do not rename or split the primary CLI surface into `{project_name}-cli`.
 
 ### Local caches and outputs
 
@@ -1082,7 +1087,8 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 | Artifact | Contents |
 |----------|----------|
 | `{project_name}-{os}-{arch}` | Built without the `gui` cargo feature: static, CLI and TUI; a forced GUI mode reports `gui_unavailable` and never degrades |
-| `{project_name}-gui-{os}-{arch}` | The same program with the GUI, built with `--features gui` for Linux (`{arch}-unknown-linux-gnu` through `cargo zigbuild`, dynamically linked), macOS and Windows only, never BSD; its package documents the required platform runtime libraries |
+| `{project_name}-gui-{os}-{arch}` | The same program with GUI, TUI and CLI, built with `--features gui` for Linux (`{arch}-unknown-linux-gnu` through `cargo zigbuild`, dynamically linked), macOS and Windows only, never BSD; its package documents the required platform runtime libraries |
+| `{project_name}-agent-{platform}-{arch}{.ext}` | Separate agent process, only when IDEA.md declares an agent; it is not built from the GUI-feature entry point |
 
 - Every release job and every release target of the Makefile that builds the default artifact also builds the GUI artifact when GUI code exists, and uploads it beside the default one with the same checksums
 - A project whose IDEA.md declares the GUI as its only surface ships the GUI artifact as its deliverable
@@ -1094,8 +1100,10 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 ## Release Artifacts
 
 - The default primary binary follows the naming schema `{project_name}-{platform}-{arch}{.ext}` defined in PART 2 → "Binary Model" — one statically linked file, `-musl`/vendor/ABI tokens stripped. A declared GUI also publishes the separately named GUI artifact below.
+- When IDEA.md declares an agent, publish `{project_name}-agent-{platform}-{arch}{.ext}` for each supported agent target; the default application binary remains `{project_name}-{platform}-{arch}{.ext}` and does not gain a `-cli` suffix.
 - Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-windows-arm64.exe`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64` (subset acceptable only when IDEA.md narrows platform scope)
 - A static-linkage verification step checks every default artifact: `ldd` / `llvm23-otool -L` / `llvm23-objdump -p` output is captured and checked against the platform allowlist (kernel vDSO, Apple system frameworks, Windows OS system DLLs). A GUI artifact is checked separately against its documented platform runtime libraries; undeclared or third-party dynamic dependencies fail the release.
+- If an agent is declared, verify its artifact for every supported target, including its renamed-executable help/version output and its declared runtime dependencies.
 - No companion files (no `.so`, `.dylib`, `.dll`, no asset bundles, no font directories) ship next to the binary
 - Include two aggregate checksum files covering every other published asset — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets; neither manifest is included in either list, and both use the same pre-captured asset list; never per-artifact sidecar files
 - Include release notes that describe actual changes
@@ -2721,12 +2729,13 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
   cargo deny check licenses advisories bans sources
 
 # Attribution-drift check: regenerate the GENERATED region and compare to committed.
-# The `>` redirection runs on the host shell, capturing the container's stdout
-# into a host-side file (the cwd is bind-mounted at /work, so this is intentional).
+mkdir -p "${PROJECT_TMP_DIR:?set to the stable project temp root}/runs"
+LICENSE_CHECK_DIR="$(mktemp -d "$PROJECT_TMP_DIR/runs/license-check-XXXXXX")"
+trap 'rm -rf "$LICENSE_CHECK_DIR"' EXIT
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" \
-  cargo about generate --all-features about.hbs > LICENSE.generated.md
-sed -n '/<!-- GENERATED:/,$p' LICENSE.md > LICENSE.committed-generated.md
-diff LICENSE.committed-generated.md LICENSE.generated.md
+  cargo about generate --all-features about.hbs > "$LICENSE_CHECK_DIR/LICENSE.generated.md"
+sed -n '/<!-- GENERATED:/,$p' LICENSE.md > "$LICENSE_CHECK_DIR/LICENSE.committed-generated.md"
+diff "$LICENSE_CHECK_DIR/LICENSE.committed-generated.md" "$LICENSE_CHECK_DIR/LICENSE.generated.md"
 
 # VERSION comes from the CI version rule (release = pushed tag with a leading v or V stripped); never from release.txt
 # Build statically linked release binaries (one per supported target).
@@ -3205,8 +3214,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] `.dockerignore` exists at project root with Rust-specific entries (`target/`, plus the standard exclusions from `dockerfile_conventions.md` → ".dockerignore")
 - [ ] `docker/Dockerfile.build` does not exist — Rust projects always use `casjaysdev/rust:latest` directly; no custom toolchain image is ever needed
 - [ ] If IDEA.md documents a `*-sys` exception requiring system dev libs at build time, only the minimum set needed by that crate is added to the image — by default the image carries no GUI-stack C dev libs (PART 0 → "Rust-Only Application")
-- [ ] X11 forwarding sample command is documented and works against a real Xorg/XWayland session
-- [ ] Wayland forwarding sample command is documented and works against a real Wayland compositor
+- [ ] If GUI is in scope, X11 and Wayland forwarding sample commands are documented and work against real Xorg/XWayland and Wayland sessions
 - [ ] `rust-toolchain.toml` pins the toolchain; `.cargo/release-paths.toml` remaps paths and sets the static-link rustflags of the four statically linked targets for release builds; no `.cargo/config.toml` sets `+crt-static`
 - [ ] `Cargo.toml` release profile uses `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `strip = true`, `panic = "abort"`
 - [ ] Repo has `assets/` (build-time source) and a Rust embedding module (`include_bytes!` / `rust-embed`) wiring it into the binary
@@ -3290,7 +3298,7 @@ rerun the lint gate until it passes.
 - [ ] `LICENSE.md` regenerated and committed if `Cargo.lock` changed; CI license-drift check is green
 - [ ] Release materials accurately identify the project license and separately licensed components; required copyleft, source, relinking, replacement, and notice obligations are met
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with `-musl`/vendor/ABI tokens stripped
-- [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-windows-{amd64,arm64}.exe`, `{project_name}-darwin-{amd64,arm64}`)
+- [ ] Artifacts cover the supported target matrix declared in IDEA.md (defaults: `{project_name}-linux-{amd64,arm64}`, `{project_name}-windows-{amd64,arm64}.exe`, `{project_name}-darwin-{amd64,arm64}`); a declared agent has matching `{project_name}-agent-{platform}-{arch}{.ext}` artifacts
 - [ ] SBOM generated via `cargo-cyclonedx` and published with the release; provenance/attestation included when the platform supports it
 - [ ] Packaging metadata matches the GUI/TUI/CLI surfaces declared in IDEA.md
 
