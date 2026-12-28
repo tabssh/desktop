@@ -1579,7 +1579,7 @@ All machine-dependent settings MUST be detected at runtime on the target machine
 
 ## Logging & Log Rotation
 
-Applications write `app.log` and `error.log` to the platform log directory. Rotation is built in — no external logrotate needed. Same `rotate`/`keep` schema as the SERVER specification.
+Applications write general application events to `app.log` and general application errors to `error.log` in the platform log directory. Implemented protocol services add separate logs under that directory using the "Protocol Logging" contract below. Rotation is built in — no external logrotate needed; this template defines the `rotate`/`keep` schema.
 
 ### Rotation Options
 
@@ -1631,6 +1631,12 @@ log:
     file: error.log
     type: text
     compress: false
+
+  protocol:
+    "{service_id}":
+      "{log_id}":
+        file: "{service_conventional_filename}"
+        type: "{service_format}"
 ```
 
 ### Defaults
@@ -1702,7 +1708,7 @@ log:
 
 ### Localization and Translation
 
-Standalone applications own this localization contract; it does not depend on SERVER.md. Every user-facing string in GUI, TUI, CLI, help, accessibility labels and notifications is translated. Machine-readable output keeps stable field names and machine values; logs keep stable event identifiers and machine timestamps.
+Standalone applications own this localization contract, defined completely in this template. Every user-facing string in GUI, TUI, CLI, help, accessibility labels and notifications is translated. Machine-readable output keeps stable field names and machine values; logs keep stable event identifiers and machine timestamps.
 
 | Rule | Contract |
 |------|----------|
@@ -3718,9 +3724,10 @@ daemon:
 
 ## Protocol Logging
 
-- Transaction logs use the protocol community's de-facto standard format where one exists (HTTP → Apache combined by default; FTP → xferlog; SMTP → per-message queue/delivery lines); otherwise structured text
+- Each implemented protocol records transaction/access outcomes and errors in files and record formats that follow its applicable RFC or authoritative standard where defined, and otherwise the established conventions of the target platform and protocol ecosystem. Keep records in one conventional service log when that is the established layout (for example, mail queue, connection and delivery outcomes in `maillog` or `mail.log`); use separate streams when the ecosystem distinguishes them, such as HTTP access/error logs and DNS query, query-error and zone-transfer logs. HTTP access formats may use Apache Common, Apache Combined, Nginx-compatible or JSON; FTP transfer logs may use `xferlog`. Never claim a filename is RFC-mandated unless the RFC says so, and do not create logs for undeclared protocols.
 - Protocol-format requirements do not override "Secrets and Sensitive Data": redact personal or secret values before serialization while retaining the required record shape and field order. Use the format's missing-value marker for redacted fields. For Apache combined logs, do not write client IP addresses, credentials, cookies, request bodies, raw query values, or personal path segments; retain only a safe method and normalized route in the request field, or `"-"` when no safe target can be produced. Write `"-"` for Referer and User-Agent.
-- Same rotation/retention schema as PART 7 logging
+- Configure each declared service log stream with `log.protocol.{service_id}.{log_id}.file` and `log.protocol.{service_id}.{log_id}.type`. `{service_id}` identifies the implemented protocol service; `{log_id}` identifies one declared stream such as `queries`, `query-errors`, `xfer-in`, `xfer-out`, `access` or `error`. Both are lowercase slugs using `[a-z0-9_-]+`, with no dots or slashes, so `protocol.{service_id}.{log_id}` is an unambiguous log type. Give each stream its own documented conventional filename, unique safe configurable basename (no path separators or traversal), format default and allowed formats under the platform log directory. Apply this template's rotation/retention schema to every stream.
+- Routine query, transaction, delivery and peer-connection failures are logged at the appropriate severity in the corresponding service log stream and follow the protocol response/retry behavior; they do not each trigger an operator email, webhook or alert, including for a failed DNS lookup or a mail relay connection failure. Only independent product or security events defined by IDEA.md or this template, or sustained service-level changes with defined trigger, deduplication and recovery rules, may alert; routine protocol transaction outcomes are never such alerts.
 - The wire is a machine surface: protocol bytes are exactly what the RFC prescribes — the human-readable formatting rules of PART 7 apply to CLI/status/TUI/GUI output only, never to wire output
 
 ## Testing
