@@ -208,7 +208,7 @@ This specification defines **one Rust application** with shared core logic and u
 - TUI (fallback for interactive terminals)
 - CLI (fallback for non-interactive/plain execution)
 
-One product uses one shared core and runs as one process. Its default static binary contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, the GUI is a separate optional artifact built from the same application; it is not a separate client/server product. The app may make outbound network calls to remote services it consumes; it does not host any.
+One product uses one shared core and runs as one process. Its default static binary contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, the GUI is a separate optional artifact built from the same application; it is not a separate client/server product. The app may make outbound network calls to remote services it consumes. It opens no network listener unless IDEA.md declares the conditional RFC protocol server daemon; that daemon is an inbound service governed by PART 14. A local client/server split is IPC governed by PART 2, not a network daemon.
 
 ## ⚠️ CRITICAL: No Host Toolchain or Binary Execution
 
@@ -242,7 +242,7 @@ This project's source code is **exclusively Rust**.
 - No C, C++, Objective-C, Swift, Go, Python, JavaScript, TypeScript, or shell-script source files contribute to the produced binary
 - `Makefile` and `scripts/` are used for build automation — they orchestrate Docker invocations but MUST NOT contain application logic; Rust-side build logic lives in `build.rs` and the optional `xtask/` crate
 - Small `docker/rootfs/usr/local/bin/entrypoint.sh` and `docker/` shell helpers are tolerated because they orchestrate the container, not the application; they MUST NOT contain application logic
-- Third-party crates that internally vendor C code (e.g., compression, crypto, SQLite, GUI) are allowed only when (a) no pure-Rust equivalent is viable, (b) the C code is statically linked into the final binary, (c) it does NOT require a system C lib at runtime (no `*-sys`-style dynamic linkage to system-installed `.so`/`.dylib`/`.dll`), and (d) the dependency is documented in `IDEA.md` and `LICENSE.md`. The Pure-Rust Library Stack in PART 5 pre-grants this exception for the `rustls` crypto provider `aws-lc-rs` only — small, audited, ubiquitous, effectively unavoidable for crypto performance, and the one with ML-KEM (`ring` is deprecated by `rustls`, has no ML-KEM and is not used (`cargo tree -i ring` prints nothing)) — which still requires LICENSE.md attribution but does not need a per-project IDEA.md write-up. Larger vendored-C dependencies like `rusqlite` with `bundled` remain a per-project IDEA.md exception.
+- Third-party crates that internally vendor C code (e.g., compression, crypto, SQLite, GUI) are allowed only when (a) no pure-Rust equivalent is viable, (b) the C code is statically linked into the final binary, (c) it does NOT require a system C lib at runtime (no `*-sys`-style dynamic linkage to system-installed `.so`/`.dylib`/`.dll`), and (d) the dependency is documented in `IDEA.md` and `LICENSE.md`. The Pure-Rust Library Stack in PART 5 pre-grants this exception for the `rustls` crypto provider `aws-lc-rs` only — small, audited, ubiquitous, and the provider whose default key-exchange list includes the hybrid ML-KEM group (`ring` remains a supported provider but does not offer ML-KEM) — which still requires LICENSE.md attribution but does not need a per-project IDEA.md write-up. Larger vendored-C dependencies like `rusqlite` with `bundled` remain a per-project IDEA.md exception.
 - **Prefer pure-Rust crates whenever a viable one exists.** Pure-Rust crates are what make the single-static-binary rule and cross-platform GUI (Windows / macOS / Linux / BSD) achievable in practice — every `*-sys` crate dragged in becomes a portability and build-system tax. See PART 5 → "Pure-Rust Library Stack" for the recommended crate-by-capability list.
 - Never introduce a build that requires a system C/C++ toolchain on the user's machine — the project Docker image is the only required build environment
 
@@ -265,7 +265,7 @@ The required deliverable for each supported target is **one statically linked de
 - No `glibc` runtime dependency on the default static Linux release artifact — musl by default. A separately named Linux GUI artifact follows "GUI Build Separation" and documents its required platform runtime libraries. BSD default artifacts use the platform's native libc and are statically linked where the platform allows.
 - A BSD artifact may link the base system libc dynamically where the build environment has no static libraries for it; the static rule is about third-party libraries. It is cross-compiled in the Docker image when the image can link the target, and otherwise built and tested inside a QEMU/KVM guest of that BSD, the one toolchain environment allowed besides Docker, never on the host
 - No third-party `.so` / `.dylib` / `.dll` shipped alongside the binary
-- The static check, for every release target: On Linux musl, `readelf -d` shows no `NEEDED` entry and `readelf -l` shows no interpreter (a `static-pie` or statically linked ELF). A Windows executable imports only Windows OS system DLLs (including `KERNEL32`, `ADVAPI32`, `bcrypt`, `bcryptprimitives`, `ntdll` and the `api-ms-*` Universal CRT forwarders), never a MinGW runtime DLL or a third-party DLL. macOS and BSD follow the platform lines of the single-static-binary rule. A crate that vendors C is allowed when the release binary of every target passes this check; it was verified in `casjaysdev/rust:latest` for `rustls` with `aws-lc-rs` and `prefer-post-quantum` (`x86_64-unknown-linux-musl` static-pie, `aarch64-unknown-linux-musl` statically linked through `cargo zigbuild`, `x86_64-pc-windows-gnu` with system DLLs only; `aarch64-pc-windows-gnullvm` with system DLLs only).
+- The static check, for every release target: On Linux musl, `readelf -d` shows no `NEEDED` entry and `readelf -l` shows no interpreter (a `static-pie` or statically linked ELF). A Windows executable imports only Windows OS system DLLs (including `KERNEL32`, `ADVAPI32`, `bcrypt`, `bcryptprimitives`, `ntdll` and the `api-ms-*` Universal CRT forwarders), never a MinGW runtime DLL or a third-party DLL. macOS and BSD follow the platform lines of the single-static-binary rule. A crate that vendors C is allowed when the release binary of every target passes this check; it was verified in `casjaysdev/rust:latest` for `rustls` with the `aws-lc-rs` provider (`x86_64-unknown-linux-musl` static-pie, `aarch64-unknown-linux-musl` statically linked through `cargo zigbuild`, `x86_64-pc-windows-gnu` with system DLLs only; `aarch64-pc-windows-gnullvm` with system DLLs only).
 - No `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, or wrapper-script tricks to find runtime libs
 - `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl` inside the Docker image MUST produce a binary that passes a "no unexpected dynamic deps" check (`ldd`, `llvm23-otool -L`, `llvm23-objdump -p`) appropriate to the target
 - X11 and Wayland are runtime-discovered display sockets, not link-time dependencies — see "X11 AND Wayland Are Both Required"
@@ -431,7 +431,9 @@ Getting code correct on the first try is much harder than iterating with feedbac
 
 **Definition of done:** a unit of work is done only when it is committed and pushed, never when files are merely edited. In a project directory with no Git metadata (no `.git`), nothing can be committed or pushed: the work is done when the same review, gates and `TODO.AI.md` update pass, and the report says nothing was committed because the directory is not a Git checkout. No git command, `git init` included, is run there. The main instance (an instance started as an agent included) reviews the full diff, runs all project-defined local test and lint/quality gates for every unit of work before any commit, regardless of task type or files changed (CI filters and `[skip ci]` only affect provider workflows and never waive local gates), makes `TODO.AI.md` true, writes and re-reads `COMMIT_MESS`, runs `gitcommit` after the branch gate passes, and checks that the push succeeded and, if CI ran, that it is green (a filtered or skipped workflow never replaces the local gates). A subagent's report is a hand-back: the main instance runs these steps right after it, without waiting for the user. It stops earlier ONLY for a failed branch gate, a gate or hook it cannot fix (reported with the check, its output and what was tried; a hook block is never bypassed automatically), a decision only the user can make (one specific question), an explicit wait or approval rule, or a destructive action needing confirmation, and it names the reason. It never ends at "edits finished" or with a message telling the user to commit.
 
-**Who commits:** only the main session runs `gitcommit` or writes `COMMIT_MESS`. Agents and subagents never commit or push, never write `COMMIT_MESS`, and never run `make`, tests, lint or any gate — they edit their scoped files and report back; the main session reviews the full diff, runs the gates once and commits.
+**Who commits:**A project built from this template is incomplete until every applicable requirement in this AI.md is implemented, every specified test and validation gate passes, and every applicable final checklist item is complete. A failed test or gate blocks commit. Never delete, skip, weaken, or bypass a test or gate just to make it pass; fix the implementation or a demonstrated defect in the test/spec while preserving the intended coverage. Commit only after all required checks and checklist items pass.
+
+ only the main session runs `gitcommit` or writes `COMMIT_MESS`. Agents and subagents never commit or push, never write `COMMIT_MESS`, and never run `make`, tests, lint or any gate — they edit their scoped files and report back; the main session reviews the full diff, runs the gates once and commits.
 
 **Push behavior:** push is immediate and irreversible, and `gitcommit` creates the remote repository when it does not exist yet. To skip pushing, `touch .no_push` (confirm with the user first). If the push fails offline, run `gitcommit --dir {dir} push` later — do not recreate `COMMIT_MESS`.
 
@@ -860,8 +862,8 @@ This is the recommended starting point for satisfying common application needs w
 | Capability | Preferred (pure Rust) | Avoid (drags in C) |
 |------------|-----------------------|--------------------|
 | TLS | `rustls` | `openssl`, `native-tls` (when it picks OpenSSL) |
-| HTTP client | `reqwest` 0.12 with `rustls-tls-webpki-roots-no-provider` (no `default-features`; the app installs the `aws-lc-rs` provider once at start; the Mozilla roots are embedded and no system trust store is read; reqwest 0.13 is not used because it verifies through the platform verifier, which reads the system trust store), `ureq` 3 or newer with `rustls` (`ureq` 2 pulls `ring` back in) | anything pulling `openssl-sys` |
-| Crypto | `RustCrypto/*` (`sha2`, `aes-gcm`, `ed25519-dalek`, …); `aws-lc-rs` is acceptable (asm + C, statically linked, widely audited); `ring` is deprecated by `rustls` and is not used | system OpenSSL via `openssl-sys` |
+| HTTP client | `reqwest` 0.12 with `rustls-tls-webpki-roots-no-provider` (no `default-features`; the app installs the `aws-lc-rs` provider once at start; the Mozilla roots are embedded and no system trust store is read; reqwest 0.13 is not used because it verifies through the platform verifier, which reads the system trust store), or `ureq` 3 or newer with default features disabled and `rustls-no-provider` enabled; configure its `Agent` with the app's `aws-lc-rs` provider and embedded Mozilla roots (`ureq`'s default `rustls` feature enables `ring`) | anything pulling `openssl-sys` |
+| Crypto | `RustCrypto/*` (`sha2`, `aes-gcm`, `ed25519-dalek`, …); `aws-lc-rs` is acceptable (asm + C, statically linked, widely audited); `ring` remains supported but has no ML-KEM and is not used | system OpenSSL via `openssl-sys` |
 | Compression | `flate2` with `rust_backend` feature, `miniz_oxide`, `zune-inflate`; for zstd decode, `ruzstd` (pure Rust). For zstd encode there is no pure-Rust option today — `zstd` / `zstd-safe` (vendors C) requires an IDEA.md exception per PART 0 → "Rust-Only Application", same as `rusqlite + bundled` | `flate2` default backend with `libz-sys`, system zlib |
 | Serialization | `serde` + `serde_json` / `toml` / `ron` / `postcard` / `bincode` | — |
 | Async runtime | `tokio` (pure Rust), `smol`, `async-std` | — |
@@ -2056,7 +2058,7 @@ Note the process still terminates via the platform's abort signal (exit code `13
 - Validate all untrusted input
 - Prefer safe Rust and audited crates
 - Use `rustls` for TLS. On macOS and Windows, the platform-native TLS APIs (`security-framework` on Apple, Schannel via `windows`/`windows-sys` on Windows) are also acceptable since they reach the OS through Apple frameworks / Windows system DLLs that are already in our allowed runtime set. On Linux/BSD, do **not** fall back to GnuTLS or system OpenSSL — they would require a `*-sys` exception per PART 0, and `rustls` covers the use case
-- **Post-quantum key exchange:** enable `rustls` with the `aws-lc-rs` provider and its `prefer-post-quantum` feature (`X25519MLKEM768` first, classical groups after it) on every listener and every outbound client. The `ring` provider has no ML-KEM and `rustls` has deprecated it; `aws-lc-rs` (pre-granted above) vendors C, which is allowed because every release target still passes the static check. Every crate that brings its own TLS uses the same provider (`reqwest` 0.12 with `rustls-tls-webpki-roots-no-provider`, as the HTTP client row says, the app installing the provider once at start with `rustls::crypto::aws_lc_rs::default_provider().install_default()`), so `cargo tree -i ring` prints nothing. The project never removes the hybrid group from a configuration that has it. Symmetric keys and hash outputs are 256-bit (AES-256-GCM, SHA-256), which keeps about 128 bits against a quantum attacker, so they stay and no 128-bit key is used for anything that must last. A stored or signed object names its algorithm so it can change later, and a post-quantum algorithm is used as a hybrid with the classical one. A test starts a listener, connects with a client that offers `X25519MLKEM768` and asserts that group is negotiated, a client offering only classical groups still connects, and the static check runs on the release binary (the "Post-Quantum Readiness" section of the server templates).
+- **Post-quantum key exchange:** use the `rustls` `aws-lc-rs` provider for every listener and outbound client. Install the provider explicitly once at startup with `rustls::crypto::aws_lc_rs::default_provider().install_default()`; its default key-exchange list puts `X25519MLKEM768` ahead of the classical groups, so do not configure the obsolete `prefer-post-quantum` feature or replace that provider list. The `ring` provider is supported but has no ML-KEM group. `aws-lc-rs` (pre-granted above) vendors C, which is allowed because every release target still passes the static check. Every crate that brings its own TLS uses the same provider (`reqwest` 0.12 with `rustls-tls-webpki-roots-no-provider`, or `ureq` with `rustls-no-provider` and an `Agent` configured for AWS-LC, as the HTTP client row says), so `cargo tree -i ring` prints nothing. Symmetric keys and hash outputs are 256-bit (AES-256-GCM, SHA-256), which keeps about 128 bits against a quantum attacker, so they stay and no 128-bit key is used for anything that must last. A stored or signed object names its algorithm so it can change later, and a post-quantum algorithm is used as a hybrid with the classical one. A negotiation test runs an isolated TLS client/server handshake: when both peers offer `X25519MLKEM768`, assert that group was negotiated; when the peer offers only classical groups, assert the handshake succeeds with a classical group. The release static-link check is separate and runs on each release artifact.
 - Use `secrecy` for in-memory secret handling
 - For OS-level secret storage, use pure-Rust crates that speak the platform protocol directly: `secret-service` (Linux/BSD freedesktop Secret Service over D-Bus), the `security-framework` Rust binding to Apple frameworks (counts as an Apple-frameworks dependency, not third-party C), and the `windows` / `windows-sys` crates for Windows DPAPI / Credential Manager. Do **not** link to `libsecret` / `libgnome-keyring` / `kwallet` directly — those would be `*-sys` C deps and would need an IDEA.md exception per PART 0 → "Rust-Only Application"
 
@@ -2503,6 +2505,8 @@ jobs:
           python3 - <<'PY'
           import pathlib
           import re
+          import json
+          import subprocess
           import sys
 
           roots = [pathlib.Path(path) for path in (
@@ -2516,7 +2520,25 @@ jobs:
               if file.is_file()
           })
           refs = []
+          compose_files = {
+              file for file in files
+              if re.fullmatch(r"(?:docker-)?compose(?:[-.][^/]+)?\.ya?ml", file.name)
+          }
+          for file in compose_files:
+              result = subprocess.run(
+                  ["docker", "compose", "--file", str(file), "config", "--format", "json"],
+                  capture_output=True, text=True, check=False,
+              )
+              if result.returncode != 0:
+                  print(f"::error::Cannot normalize Compose file {file}: {result.stderr}")
+                  sys.exit(1)
+              config = json.loads(result.stdout)
+              for service in config.get("services", {}).values():
+                  if "build" not in service and service.get("image"):
+                      refs.append((file, 1, service["image"]))
           for file in files:
+              if file in compose_files:
+                  continue
               stage_names = set()
               for number, line in enumerate(file.read_text(errors="replace").splitlines(), 1):
                   stripped = line.strip()
@@ -2587,7 +2609,11 @@ jobs:
 ```
 
 The workflow-policy example checks both action revisions and pulled container
-images. It covers provider workflow files under `.github/workflows/`,
+images. It normalizes Compose files with `docker compose config --format json`:
+services with `build:` are local build outputs and are skipped, while every
+service without `build:` is checked as a pulled image, including external
+services in a mixed file. A Compose normalization failure fails the check. It
+covers provider workflow files under `.github/workflows/`,
 `.gitea/workflows/`, `.forgejo/workflows/`, `.gitlab-ci.yml`, and `Jenkinsfile`.
 Every external action uses a full 40-character commit SHA; every pulled image
 in `container.image`, job or service `image`, Jenkins `docker.image(...)`, a
@@ -2756,11 +2782,11 @@ for TARGET in x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
 done
 
 # Generate the SBOM (CycloneDX) — published alongside the release artifacts.
-# `--override-filename bom` writes `bom.json` next to Cargo.toml; copy it
-# into binaries/ for inclusion in the release.
+# `--override-filename bom.cdx` writes `bom.cdx.json` next to Cargo.toml;
+# copy it into binaries/ for inclusion in the release.
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" \
-  cargo cyclonedx --format json --override-filename bom
-cp bom.json "binaries/{project_name}-bom.json"
+  cargo cyclonedx --format json --override-filename bom.cdx
+cp bom.cdx.json "binaries/{project_name}-bom.json"
 
 # Aggregate checksums over every release asset, generated last so the SBOM is
 # included. The file list is captured first so the checksum files never hash
