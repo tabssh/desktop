@@ -1946,7 +1946,7 @@ All gates execute inside the project Docker container (PART 5 → "Docker Rule")
 | Docs | `cargo doc --workspace --no-deps` | `$(CARGO_DOCKER) cargo doc …` |
 | Vulnerability scan | `cargo audit` | `$(CARGO_DOCKER) cargo audit` |
 | Licenses + advisories + bans + sources | `cargo deny check licenses advisories bans sources` | `$(CARGO_DOCKER) cargo deny check …` |
-| Attribution drift | `cargo about generate about.hbs` (output diffed against the GENERATED region of `LICENSE.md`) | see PART 10 → "Suggested CI Steps" |
+| Attribution drift | `cargo about generate --all-features about.hbs` (output diffed against the GENERATED region of `LICENSE.md`) | see PART 10 → "Suggested CI Steps" |
 | Coverage | `cargo tarpaulin --workspace --all-features --fail-under …` | see "Coverage Gate" below |
 | GUI smoke (X11) | `cargo run -- --ui gui` against an X11 socket | see PART 5 → "X11 and Wayland Forwarding" |
 | GUI smoke (Wayland) | `cargo run -- --ui gui` against a Wayland socket | see PART 5 → "X11 and Wayland Forwarding" |
@@ -2691,7 +2691,7 @@ docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | 
 # The `>` redirection runs on the host shell, capturing the container's stdout
 # into a host-side file (the cwd is bind-mounted at /work, so this is intentional).
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" \
-  cargo about generate about.hbs > LICENSE.generated.md
+  cargo about generate --all-features about.hbs > LICENSE.generated.md
 sed -n '/<!-- GENERATED:/,$p' LICENSE.md > LICENSE.committed-generated.md
 diff LICENSE.committed-generated.md LICENSE.generated.md
 
@@ -3141,7 +3141,7 @@ All three surfaces read the same `LICENSE.md` blob embedded at compile time via 
 
 ### CI Gate (mandatory)
 
-The canonical CI invocation lives in PART 10 → "Suggested CI Steps" (the `cargo deny check …` command and the `cargo about generate about.hbs` + `sed`/`diff` drift check). This section defines the **policy**; PART 10 owns the script template. Do not duplicate the commands here when editing — keep PART 10 as the single source.
+The canonical CI invocation lives in PART 10 → "Suggested CI Steps" (the `cargo deny check …` command and the `cargo about generate --all-features about.hbs` + `sed`/`diff` drift check). This section defines the **policy**; PART 10 owns the script template. Do not duplicate the commands here when editing — keep PART 10 as the single source.
 
 Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI failure, not a warning. The lockfile is the source of truth for what licenses we ship, and `LICENSE.md` MUST match it.
 
