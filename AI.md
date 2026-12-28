@@ -140,10 +140,11 @@ security assumptions, and any exceptions.)
 
 ## ⚠️ CRITICAL: File Paths and Project Root
 
-- All paths are relative to the project root unless explicitly noted
+- Project root is `{project_dir}`: the Git top-level from `git rev-parse --show-toplevel`; without Git metadata, the directory containing `AI.md`. All paths are project-relative unless explicitly noted.
 - Do not scatter top-level files unnecessarily
 - Runtime-generated files are not committed
 - AI must not move the project root or invent sibling repositories
+- **Project scope:** This template governs only this project's files and work. A path outside `{project_dir}` (for example, `../../myotherproject/repo` or `/usr/bin/myscript`) is not subject to this project's layout, naming, or validation rules; a mismatch there is not a defect in this project. Do not inspect or change an outside path just to make it match. Explicit external runtime or deployment paths remain part of the product contract, not project source files.
 - **Never edit files outside the project root to work around a problem inside it** — no host system files (`/etc/*`, shell rc files, systemd units), no sibling/other repositories, no global tool configs. A failing build, missing dependency, or broken tool inside the project is fixed in the project's own code/config/Docker image, never by reaching outside it. The only exception is an external path the user explicitly names for that specific task
 
 ## ⚠️ CRITICAL: AI.md is the Source of Truth
