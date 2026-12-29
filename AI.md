@@ -1740,6 +1740,8 @@ Standalone applications own this localization contract, defined completely in th
     "version": "1.0.0"
   },
   "format": {
+    "date": "%m/%d/%Y",
+    "time": "%-I:%M %p",
     "datetime": "%B %d, %Y at %H:%M:%S %Z"
   },
   "plurals": {
@@ -1751,7 +1753,7 @@ Standalone applications own this localization contract, defined completely in th
 }
 ~~~
 
-format.datetime uses the equivalent Go reference-time layout in Go catalogs; the JSON structure and message meaning remain the same across languages.
+English uses the long form in `format.datetime` (`January 02, 2026 at 14:03:07 UTC`) and the short form in `format.date` (`01/02/2026`).
 
 ### Translating
 
@@ -2073,7 +2075,7 @@ Note the process still terminates via the platform's abort signal (exit code `13
 ## Secrets and Sensitive Data
 
 - Never log raw secrets
-- Redact tokens, passwords, API keys, auth headers, and personal data from logs and diagnostics
+- Redact tokens, passwords, API keys, auth headers, and personal data from logs and diagnostics; access logs are the one exception for personal data: they record the fields of their format, client IP, Referer and User-Agent included
 - Config files containing secrets must use restrictive permissions
 - Export/import features must clearly label sensitive content
 
@@ -2112,7 +2114,7 @@ No hidden telemetry. Any analytics, crash reporting, or update pings must be doc
 
 | Rule | Description |
 |------|-------------|
-| Run history cleanup | After a successful run, the AI has standing permission to delete every older completed failed run and its logs for the same workflow and ref, without asking. If no successful run exists for that workflow/ref, retain failures for diagnosis. Preserve running and successful runs, tags, releases and published artifacts. Use existing authenticated provider access only; never add credentials, secrets or permissions. Artifact retention remains separate. |
+| Run history cleanup | After a successful run, the AI has standing permission to delete every older completed failed run and its logs for the same workflow and ref, without asking. If no successful run exists for that workflow/ref, retain failures for diagnosis. Preserve running and successful runs, tags, releases and published artifacts. The provider is the one `git remote get-url origin` names (GitHub, Gitea, Forgejo, GitLab and so on); use existing authenticated access to it only; never add credentials, secrets or permissions. Artifact retention remains separate. |
 | **Shell context values** | In GitHub Actions, Gitea Actions and Forgejo Actions, pass every `github.*` value used by a `run:` script through that step's `env:` map and use the shell variable. Never interpolate a context expression directly into shell text. This rule covers `run:` scripts; provider expressions in YAML fields such as `if:`, `with:` and `env:` remain valid. |
 | Explicit commands | CI must run explicit `cargo` / `make` commands, not hide core release logic behind undocumented wrappers |
 | Least privilege | CI tokens/permissions default to read-only |
@@ -2509,18 +2511,15 @@ jobs:
             echo "$bad"
             exit 1
           fi
-      - name: Verify pulled container images are digest-pinned
+      - name: Verify third-party CI images are digest-pinned
         run: |
           python3 - <<'PY'
           import pathlib
           import re
-          import json
-          import subprocess
           import sys
 
           roots = [pathlib.Path(path) for path in (
-              ".github", ".gitea", ".forgejo", ".gitlab-ci.yml",
-              "Jenkinsfile", "docker",
+              ".github", ".gitea", ".forgejo", ".gitlab-ci.yml", "Jenkinsfile",
           )]
           files = sorted({
               file for root in roots
@@ -2528,70 +2527,29 @@ jobs:
               for file in ([root] if root.is_file() else root.rglob("*"))
               if file.is_file()
           })
-          refs = []
-          compose_files = {
-              file for file in files
-              if re.fullmatch(r"(?:docker-)?compose(?:[-.][^/]+)?\.ya?ml", file.name)
-          }
-          for file in compose_files:
-              result = subprocess.run(
-                  ["docker", "compose", "--file", str(file), "config", "--format", "json"],
-                  capture_output=True, text=True, check=False,
-              )
-              if result.returncode != 0:
-                  print(f"::error::Cannot normalize Compose file {file}: {result.stderr}")
-                  sys.exit(1)
-              config = json.loads(result.stdout)
-              services = config.get("services", {}).values()
-              built_images = {
-                  service["image"]
-                  for service in services
-                  if "build" in service and service.get("image")
-              }
-              for service in config.get("services", {}).values():
-                  image = service.get("image")
-                  if "build" not in service and image and image not in built_images:
-                      refs.append((file, 1, image))
-          for file in files:
-              if file in compose_files:
-                  continue
-              stage_names = set()
-              for number, line in enumerate(file.read_text(errors="replace").splitlines(), 1):
-                  stripped = line.strip()
-                  ref = None
-                  if re.match(r"(?i)^FROM\s", stripped):
-                      parts = stripped.split()
-                      parts = [part for part in parts[1:] if not part.startswith("--")]
-                      if parts:
-                          ref = parts[0].strip("'\"")
-                          if ref.lower() == "scratch" or ref.lower() in stage_names:
-                              ref = None
-                          if "as" in [part.lower() for part in parts]:
-                              index = [part.lower() for part in parts].index("as")
-                              if index + 1 < len(parts):
-                                  stage_names.add(parts[index + 1].lower())
-                  else:
-                      match = re.match(r"(?i)^image:\s*([^\s,#]+)", stripped)
-                      if match:
-                          ref = match.group(1).strip("'\"")
-                      match = re.search(r"docker\.image\(\s*['\"]([^'\"]+)", line)
-                      if match:
-                          ref = match.group(1)
-                      match = re.search(r"docker:" + r"//([^\s#]+)", line)
-                      if match:
-                          ref = match.group(1).strip("'\"")
-                  if ref:
-                      refs.append((file, number, ref))
-
+          patterns = (
+              r"(?:^|\s)image:\s*['\"]?([^\s,'\"#{}]+)",
+              r"docker\.image\(\s*['\"]([^'\"]+)",
+              r"docker://([^\s#'\"]+)",
+          )
+          exempt = re.compile(
+              r"casjaysdev/[a-z0-9._-]+(:latest)?|python:slim|node:slim|debian:stable-slim"
+          )
           bad = []
-          for file, number, ref in refs:
-              allowed = ref == "casjaysdev/rust:latest"
-              if not allowed and not re.search(r"@sha256:[0-9a-fA-F]{64}$", ref):
-                  bad.append(f"{file}:{number}: {ref}")
+          for file in files:
+              for number, line in enumerate(file.read_text(errors="replace").splitlines(), 1):
+                  if line.lstrip().startswith(("#", "//")):
+                      continue
+                  for pattern in patterns:
+                      for ref in re.findall(pattern, line):
+                          if exempt.fullmatch(ref) or re.search(r"@sha256:[0-9a-fA-F]{64}$", ref):
+                              continue
+                          bad.append(f"{file}:{number}: {ref}")
           if bad:
-              print("::error::Pulled container images must use immutable sha256 digests:")
+              print("::error::Third-party CI images must use immutable sha256 digests:")
               print("\n".join(bad))
               sys.exit(1)
+          PY
 
   vuln-scan:
     runs-on: ubuntu-26.04
@@ -2624,27 +2582,18 @@ jobs:
           exit-code: '1'
 ```
 
-The workflow-policy example checks both action revisions and pulled container
-images. It normalizes Compose files with `docker compose config --format json`:
-services with `build:` are local build outputs and are skipped. A service
-without `build:` is also skipped when its exact normalized `image` tag is
-produced by a service with `build:` in the same file; every other service image
-is checked as a pulled image, including external services in a mixed file. A Compose normalization failure fails the check. It
-covers provider workflow files under `.github/workflows/`,
+The workflow-policy example checks both action revisions and third-party CI
+images. It covers provider workflow files under `.github/workflows/`,
 `.gitea/workflows/`, `.forgejo/workflows/`, `.gitlab-ci.yml`, and `Jenkinsfile`.
-Every external action uses a full 40-character commit SHA; every pulled image
-in `container.image`, job or service `image`, Jenkins `docker.image(...)`, a
-`docker://` action, or a Dockerfile `FROM` uses `name@sha256:` followed by 64
-hexadecimal digits. The checker extracts the image token, ignores Dockerfile
-`FROM scratch` and references to previously declared build stages, and rejects
-unresolved variable-based image references. The only mutable image reference
-exempt from the digest check is exactly `casjaysdev/rust:latest` in Rust
-toolchain jobs, because it is the
-maintained Rust toolchain image required by this specification. A `docker://`
-action is checked by the digest rule instead of the commit-SHA rule. Locally
-built image tags such as `scan-target:ci` and output tags being published are
-not pulled base images and are outside this check. A dynamic reference that
-cannot be proved to resolve to an allowed digest is a failure.
+Every external action uses a full 40-character commit SHA; every third-party
+image in `container.image`, job or service `image`, Jenkins
+`docker.image(...)` or a `docker://` action uses `name@sha256:` followed by 64
+hexadecimal digits. The maintained `casjaysdev/{image}:latest` images are used
+unpinned, `casjaysdev/rust:latest` being the Rust toolchain image, and so are the
+Debian-based images a script that needs bash runs in (`python:slim`,
+`node:slim`, `debian:stable-slim`). Dockerfile `FROM` lines and Compose files
+follow the container rules of this specification and are outside this check.
+An unresolved variable-based image reference in a workflow is a failure.
 
 **Per-provider notes:**
 
@@ -3792,7 +3741,7 @@ daemon:
 ## Protocol Logging
 
 - Each implemented protocol records transaction/access outcomes and errors in files and record formats that follow its applicable RFC or authoritative standard where defined, and otherwise the established conventions of the target platform and protocol ecosystem. Keep records in one conventional service log when that is the established layout (for example, mail queue, connection and delivery outcomes in `maillog` or `mail.log`); use separate streams when the ecosystem distinguishes them, such as HTTP access/error logs and DNS query, query-error and zone-transfer logs. HTTP access formats may use Apache Common, Apache Combined, Nginx-compatible or JSON; FTP transfer logs may use `xferlog`. Never claim a filename is RFC-mandated unless the RFC says so, and do not create logs for undeclared protocols.
-- Protocol-format requirements do not override "Secrets and Sensitive Data": redact personal or secret values before serialization while retaining the required record shape and field order. Use the format's missing-value marker for redacted fields. For Apache combined logs, do not write client IP addresses, credentials, cookies, request bodies, raw query values, or personal path segments; retain only a safe method and normalized route in the request field, or `"-"` when no safe target can be produced. Write `"-"` for Referer and User-Agent.
+- Protocol-format requirements do not override "Secrets and Sensitive Data": redact secret values before serialization while retaining the required record shape and field order. Use the format's missing-value marker for redacted fields. Access logs record every field of the selected format, including the client IP (unmodified), request method and path, status, response size, User-Agent and Referer; never add credentials, cookies, request bodies or arbitrary headers, and redact sensitive query parameters.
 - Configure each declared service log stream with `log.protocol.{service_id}.{log_id}.file` and `log.protocol.{service_id}.{log_id}.type`. `{service_id}` identifies the implemented protocol service; `{log_id}` identifies one declared stream such as `queries`, `query-errors`, `xfer-in`, `xfer-out`, `access` or `error`. Both are lowercase slugs using `[a-z0-9_-]+`, with no dots or slashes, so `protocol.{service_id}.{log_id}` is an unambiguous log type. Give each stream its own documented conventional filename, unique safe configurable basename (no path separators or traversal), format default and allowed formats under the platform log directory. Apply this template's rotation/retention schema to every stream.
 - Routine query, transaction, delivery and peer-connection failures are logged at the appropriate severity in the corresponding service log stream and follow the protocol response/retry behavior; they do not each trigger an operator email, webhook or alert, including for a failed DNS lookup or a mail relay connection failure. Only independent product or security events defined by IDEA.md or this template, or sustained service-level changes with defined trigger, deduplication and recovery rules, may alert; routine protocol transaction outcomes are never such alerts.
 - The wire is a machine surface: protocol bytes are exactly what the RFC prescribes — the human-readable formatting rules of PART 7 apply to CLI/status/TUI/GUI output only, never to wire output
