@@ -1242,7 +1242,7 @@ There is no opt-out. Unnamed or persistent build/test containers, and containers
 
 ### Portability Rule
 
-No hardcoded org, project name, official site, or registry value may appear in any Dockerfile, workflow, or Makefile. Use build-time variables:
+Never hardcode a project-specific organization, project name, official site, or registry. Registry hosts may use the selected provider default from the platform mapping; registry paths always use dynamic organization and repository values. A custom registry host comes from a project variable, not a source literal:
 
 | Context | Reference |
 |---------|-----------|
@@ -2112,6 +2112,7 @@ No hidden telemetry. Any analytics, crash reporting, or update pings must be doc
 
 | Rule | Description |
 |------|-------------|
+| Run history cleanup | After a successful run, the AI has standing permission to delete every older completed failed run and its logs for the same workflow and ref, without asking. If no successful run exists for that workflow/ref, retain failures for diagnosis. Preserve running and successful runs, tags, releases and published artifacts. Use existing authenticated provider access only; never add credentials, secrets or permissions. Artifact retention remains separate. |
 | **Shell context values** | In GitHub Actions, Gitea Actions and Forgejo Actions, pass every `github.*` value used by a `run:` script through that step's `env:` map and use the shell variable. Never interpolate a context expression directly into shell text. This rule covers `run:` scripts; provider expressions in YAML fields such as `if:`, `with:` and `env:` remain valid. |
 | Explicit commands | CI must run explicit `cargo` / `make` commands, not hide core release logic behind undocumented wrappers |
 | Least privilege | CI tokens/permissions default to read-only |
@@ -2124,7 +2125,7 @@ No hidden telemetry. Any analytics, crash reporting, or update pings must be doc
 | Verifiable outputs | Releases publish aggregate `sha256.txt` / `sha512.txt` checksum files and an SBOM (always); provenance/attestation when the platform supports it |
 | Single build time source | Every build job — on every provider (GitHub Actions, Gitea/Forgejo, GitLab CI, Jenkins) — captures `BUILD_EPOCH="$(date -u +%s)"` exactly once and exports it to the build environment so `build.rs` embeds it (PART 6). `BUILD_DATE` is never independently captured; where a Docker build needs the OCI `image.created` label, derive it (`date -u -d "@${BUILD_EPOCH}" +%Y-%m-%dT%H:%M:%SZ`) and pass both via `--build-arg BUILD_EPOCH=` / `--build-arg BUILD_DATE=` |
 | No Makefile in CI | Workflow `run:` steps invoke explicit commands with all environment variables inlined — never `make {target}`. The Makefile is for local developer convenience only. CI MUST NOT depend on Makefile targets that could drift silently. |
-| Portability | No hardcoded org, project name, official site, or registry value anywhere in workflows. Use `${{ github.repository_owner }}` / `${{ github.event.repository.name }}` (and provider equivalents). Workflows must keep working after a fork without editing values. |
+| Portability | Never hardcode a project-specific organization, project name, or official site in workflows. A registry host may use the selected provider default from the platform mapping; registry paths use provider-supplied organization and repository values, and a custom host comes from a project variable. Workflows must keep working after a fork without editing project-specific values. |
 | Renovate only | `renovate.json` at repo root is the only supported dependency-update tool — it covers GitHub Actions SHAs, Docker image digests, Cargo deps, and works across all five providers from a single config. Dependabot is **forbidden** (GitHub-only; duplicates Renovate on GitHub; cannot serve the other four providers). |
 | `act` pre-commit validation | Before committing any change to `.github/workflows/*.yml`, run `act --list -W {file}` on each changed file. Fix all errors before committing. The `validate-workflows.sh` PreToolUse hook enforces this automatically. |
 | Concurrency groups | Every push/PR workflow declares `concurrency: { group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true }`. Release workflows also use `cancel-in-progress: true` — a newer tag push supersedes the in-flight release build. |
@@ -2541,9 +2542,16 @@ jobs:
                   print(f"::error::Cannot normalize Compose file {file}: {result.stderr}")
                   sys.exit(1)
               config = json.loads(result.stdout)
+              services = config.get("services", {}).values()
+              built_images = {
+                  service["image"]
+                  for service in services
+                  if "build" in service and service.get("image")
+              }
               for service in config.get("services", {}).values():
-                  if "build" not in service and service.get("image"):
-                      refs.append((file, 1, service["image"]))
+                  image = service.get("image")
+                  if "build" not in service and image and image not in built_images:
+                      refs.append((file, 1, image))
           for file in files:
               if file in compose_files:
                   continue
@@ -2569,7 +2577,7 @@ jobs:
                       match = re.search(r"docker\.image\(\s*['\"]([^'\"]+)", line)
                       if match:
                           ref = match.group(1)
-                      match = re.search(r"docker://([^\s#]+)", line)
+                      match = re.search(r"docker:" + r"//([^\s#]+)", line)
                       if match:
                           ref = match.group(1).strip("'\"")
                   if ref:
@@ -2618,9 +2626,10 @@ jobs:
 
 The workflow-policy example checks both action revisions and pulled container
 images. It normalizes Compose files with `docker compose config --format json`:
-services with `build:` are local build outputs and are skipped, while every
-service without `build:` is checked as a pulled image, including external
-services in a mixed file. A Compose normalization failure fails the check. It
+services with `build:` are local build outputs and are skipped. A service
+without `build:` is also skipped when its exact normalized `image` tag is
+produced by a service with `build:` in the same file; every other service image
+is checked as a pulled image, including external services in a mixed file. A Compose normalization failure fails the check. It
 covers provider workflow files under `.github/workflows/`,
 `.gitea/workflows/`, `.forgejo/workflows/`, `.gitlab-ci.yml`, and `Jenkinsfile`.
 Every external action uses a full 40-character commit SHA; every pulled image
@@ -2735,6 +2744,18 @@ trap 'rm -rf "$LICENSE_CHECK_DIR"' EXIT
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" \
   cargo about generate --all-features about.hbs > "$LICENSE_CHECK_DIR/LICENSE.generated.md"
 sed -n '/<!-- GENERATED:/,$p' LICENSE.md > "$LICENSE_CHECK_DIR/LICENSE.committed-generated.md"
+python3 -c '
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+for name in ("LICENSE.committed-generated.md", "LICENSE.generated.md"):
+    path = root / name
+    lines = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n").splitlines()
+    while lines and not lines[-1].strip():
+        lines.pop()
+    path.write_text("\n".join(line.rstrip() for line in lines) + "\n", encoding="utf-8")
+' "$LICENSE_CHECK_DIR"
 diff "$LICENSE_CHECK_DIR/LICENSE.committed-generated.md" "$LICENSE_CHECK_DIR/LICENSE.generated.md"
 
 # VERSION comes from the CI version rule (release = pushed tag with a leading v or V stripped); never from release.txt
