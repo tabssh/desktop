@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612301200
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612301451
 
 **Name**: {project_name}
 
@@ -1587,10 +1587,16 @@ All machine-dependent settings MUST be detected at runtime on the target machine
 - Support config file + environment variable + CLI override layering
 - CLI override wins over env; env wins over config; config wins over defaults
 - Secrets must not be stored in world-readable files
+- **Unknown keys are removed:** a key neither this specification nor IDEA.md defines is deleted from the config file when it is loaded, with a `.bak` copy beside it, an atomic rewrite and kept comments
+- **No migrations:** there is no legacy key name, renamed-file upgrade or schema conversion, and none is added until the user declares that migrations start at a named specification version. The application records the `%Y%m%d%H%M` of this specification's title line as `template_version` in its config file; at start, a config or database whose recorded value is missing or older than the reset cutoff `202612301451` is recreated with defaults, with one WARN naming both versions
 
 ## Logging & Log Rotation
 
-Applications write general application events to `app.log` and general application errors to `error.log` in the platform log directory. Implemented protocol services add separate logs under that directory using the "Protocol Logging" contract below. Rotation is built in — no external logrotate needed; this template defines the `rotate`/`keep` schema.
+Applications write general application events to `app.log` and general application errors to `error.log` in the platform log directory. Implemented protocol services add separate logs under that directory using the "Protocol Logging" contract below. Rotation is built in — no external logrotate needed; this template defines the `rotate`/`retention` schema. Rotated files move to `{log_dir}/old/`; the live files stay in `{log_dir}`, and the application creates the folder when missing.
+
+### Value Formats
+
+Case never matters for units. A size is a whole number and `KB`, `MB`, `GB` (or `K`, `M`, `G`); a duration is a whole number and `s`, `m` (minutes), `h`, `d`, `w`, `mo` (months) or `y`. A bare rotation size is megabytes; a bare retention number is a count of files.
 
 ### Rotation Options
 
@@ -1609,56 +1615,49 @@ Applications write general application events to `app.log` and general applicati
 
 | Option | Description |
 |--------|-------------|
-| `none` | Do not keep old logs (delete after rotation) |
+| `0` | Keep no old logs: a rotated file is deleted at once (default) |
 | `N` | Keep N old log files |
-| `Nd` | Keep logs for N days |
-| `Nw` | Keep logs for N weeks |
-| `Nm` | Keep logs for N months |
+| `Nd`, `Nw`, `Nmo`, `Ny` | Keep logs for that long |
 | `forever` | Keep forever (no automatic deletion) |
 
 ### Configuration
 
 ```yaml
-log:
+logging:
   # Global log level: debug, info, warn, error
   level: warn
   # Rotation policy for every log
   rotate: weekly,50MB
   # Rotated files to keep
-  keep: none
+  retention: 0
+  # Gzip rotated files; live files are never compressed
+  compress: true
 
-  # Each log type (log.app, log.error) has these options:
-  #   file: name of log file
-  #   type: output format (text, json)
-  #   rotate: rotation policy of that log, overriding log.rotate
-  #   compress: compress rotated logs (only useful when keep is not none)
-
-  app:
+  # Each log accepts file and rotate (its own policy, overriding logging.rotate)
+  app_log:
     file: app.log
-    type: text
-    compress: false
 
-  error:
+  error_log:
     file: error.log
-    type: text
-    compress: false
 
   protocol:
     "{service_id}":
       "{log_id}":
         file: "{service_conventional_filename}"
-        type: "{service_format}"
+        format: "{service_format}"
 ```
+
+The line format of `app.log` and `error.log` (`text` or `json`, default `text`) is a project-defined value: a constant in code, stated in IDEA.md `## Business logic` when it differs, never a key.
 
 ### Defaults
 
-| Log Type | Rotation | Keep |
-|----------|----------|------|
-| app.log | weekly,50MB | none |
-| error.log | weekly,50MB | none |
+| Log | Rotation | Retention |
+|-----|----------|-----------|
+| app.log | weekly,50MB | 0 |
+| error.log | weekly,50MB | 0 |
 
 - `weekly,50MB` = rotate on weekly OR 50MB, whichever comes first
-- `keep: none` = do not retain old logs (default) — deleted immediately after rotation
+- `logging.retention: 0` (default) keeps no old logs: a rotated file is deleted at once
 
 ## Boolean Handling
 
@@ -1761,7 +1760,7 @@ When adding or changing user-facing copy, update every locale catalog in the sam
 
 ## NO_COLOR Support
 
-When `NO_COLOR` is set and non-empty, disable all ANSI color and emoji output: plain text, and nothing overrides it, not `--color=on` and not `output.color`/`output.emoji`. `TERM=dumb` still blocks configured color; while `NO_COLOR` is unset, only `--color=on` overrides it. `--color` takes `auto` or any truthy/falsey value (`on`/`off`, `yes`/`no`, `1`/`0`), as `--color=value` or `--color value`. `--color=off` always wins. If the TUI depends on richer formatting, fall back to CLI/plain output instead of forcing a degraded pseudo-TUI.
+When `NO_COLOR` is set and non-empty, disable all ANSI color and emoji output: plain text, and nothing overrides it, not `--color=on` and not `terminal.color`/`terminal.emoji`. `TERM=dumb` still blocks configured color; while `NO_COLOR` is unset, only `--color=on` overrides it. `--color` takes `auto` or any truthy/falsey value (`on`/`off`, `yes`/`no`, `1`/`0`), as `--color=value` or `--color value`. `--color=off` always wins. If the TUI depends on richer formatting, fall back to CLI/plain output instead of forcing a degraded pseudo-TUI.
 
 | Condition | GUI | TUI | CLI |
 |-----------|-----|-----|-----|
@@ -1791,8 +1790,8 @@ pub fn color_enabled(force_color: Option<bool>) -> bool {
         return forced;
     }
     if let Some(cfg) = get_config() {
-        if cfg.output.color_set {
-            return cfg.output.color;
+        if cfg.terminal.color_set {
+            return cfg.terminal.color;
         }
     }
     if std::env::var("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false) {
@@ -3759,7 +3758,7 @@ daemon:
 
 - Each implemented protocol records transaction/access outcomes and errors in files and record formats that follow its applicable RFC or authoritative standard where defined, and otherwise the established conventions of the target platform and protocol ecosystem. Keep records in one conventional service log when that is the established layout (for example, mail queue, connection and delivery outcomes in `maillog` or `mail.log`); use separate streams when the ecosystem distinguishes them, such as HTTP access/error logs and DNS query, query-error and zone-transfer logs. HTTP access formats may use Apache Common, Apache Combined, Nginx-compatible or JSON; FTP transfer logs may use `xferlog`. Never claim a filename is RFC-mandated unless the RFC says so, and do not create logs for undeclared protocols.
 - Protocol-format requirements do not override "Secrets and Sensitive Data": redact secret values before serialization while retaining the required record shape and field order. Use the format's missing-value marker for redacted fields. Access logs record every field of the selected format, including the client IP (unmodified), request method and path, status, response size, User-Agent and Referer; never add credentials, cookies, request bodies or arbitrary headers, and redact sensitive query parameters.
-- Configure each declared service log stream with `log.protocol.{service_id}.{log_id}.file` and `log.protocol.{service_id}.{log_id}.type`. `{service_id}` identifies the implemented protocol service; `{log_id}` identifies one declared stream such as `queries`, `query-errors`, `xfer-in`, `xfer-out`, `access` or `error`. Both are lowercase slugs using `[a-z0-9_-]+`, with no dots or slashes, so `protocol.{service_id}.{log_id}` is an unambiguous log type. Give each stream its own documented conventional filename, unique safe configurable basename (no path separators or traversal), format default and allowed formats under the platform log directory. Apply this template's rotation/retention schema to every stream.
+- Configure each declared service log stream with `logging.protocol.{service_id}.{log_id}.file` and `logging.protocol.{service_id}.{log_id}.format`. `{service_id}` identifies the implemented protocol service; `{log_id}` identifies one declared stream such as `queries`, `query-errors`, `xfer-in`, `xfer-out`, `access` or `error`. Both are lowercase slugs using `[a-z0-9_-]+`, with no dots or slashes, so `protocol.{service_id}.{log_id}` is an unambiguous log type. Give each stream its own documented conventional filename, unique safe configurable basename (no path separators or traversal), format default and allowed formats under the platform log directory. Apply this template's rotation/retention schema to every stream.
 - Routine query, transaction, delivery and peer-connection failures are logged at the appropriate severity in the corresponding service log stream and follow the protocol response/retry behavior; they do not each trigger an operator email, webhook or alert, including for a failed DNS lookup or a mail relay connection failure. Only independent product or security events defined by IDEA.md or this template, or sustained service-level changes with defined trigger, deduplication and recovery rules, may alert; routine protocol transaction outcomes are never such alerts.
 - The wire is a machine surface: protocol bytes are exactly what the RFC prescribes — the human-readable formatting rules of PART 7 apply to CLI/status/TUI/GUI output only, never to wire output
 
