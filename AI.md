@@ -2679,7 +2679,8 @@ BUILD_EPOCH="$(date -u +%s)"
 # Run gates inside the image (casjaysdev/rust:latest — all tools pre-installed)
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" cargo fmt --check
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" cargo clippy -- -D warnings
-docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" cargo test --workspace --all-features
+docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" cargo test \
+  --workspace --all-features
 docker run --rm --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v "$PWD":/work -w /work "$PROJECT_IMAGE" cargo doc --workspace --no-deps
 
 # License + advisory enforcement (PART 11 → "License Compliance")
@@ -2705,7 +2706,11 @@ for name in ("LICENSE.committed-generated.md", "LICENSE.generated.md"):
         lines.pop()
     path.write_text("\n".join(line.rstrip() for line in lines) + "\n", encoding="utf-8")
 ' "$LICENSE_CHECK_DIR"
-diff "$LICENSE_CHECK_DIR/LICENSE.committed-generated.md" "$LICENSE_CHECK_DIR/LICENSE.generated.md"
+# cargo-about does not group licenses deterministically, so both sides are compared as sorted lines
+for side in committed-generated generated; do
+  LC_ALL=C sort "$LICENSE_CHECK_DIR/LICENSE.$side.md" > "$LICENSE_CHECK_DIR/$side.sorted"
+done
+diff "$LICENSE_CHECK_DIR/committed-generated.sorted" "$LICENSE_CHECK_DIR/generated.sorted"
 
 # VERSION comes from the CI version rule (release = pushed tag with a leading v or V stripped); never from release.txt
 # Build statically linked release binaries (one per supported target).
