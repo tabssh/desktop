@@ -1995,7 +1995,7 @@ docker run --rm \
 - GUI/TUI smoke tests are required when those surfaces exist
 - Snapshot/golden tests are allowed for stable text output and rendering state, but must be intentionally reviewed
 - Fixes must include a test when the behavior is testable
-- Timestamp and Unix-time conversion tests MUST use 64-bit values and cover epoch seconds `2147483647`, `2147483648`, `2208988800`, and `253402300799`; verify parsing, formatting, and serialization preserve each value. These unit tests run in the normal test gate.
+- Timestamp and Unix-time conversion tests MUST use 64-bit values and cover epoch seconds `2147483647`, `2147483648`, `2208988800`, and `253402207200`; verify parsing, formatting, and serialization preserve each value. These unit tests run in the normal test gate.
 
 ## Spec-Driven Tests (What the Tests Must Catch)
 
@@ -2115,6 +2115,8 @@ No hidden telemetry. Any analytics, crash reporting, or update pings must be doc
 | Rule | Description |
 |------|-------------|
 | Run history cleanup | After a successful run, the AI has standing permission to delete every older completed failed run and its logs for the same workflow and ref, without asking. If no successful run exists for that workflow/ref, retain failures for diagnosis. Preserve running and successful runs, tags, releases and published artifacts. The provider is the one `git remote get-url origin` names (GitHub, Gitea, Forgejo, GitLab and so on); use existing authenticated access to it only; never add credentials, secrets or permissions. Artifact retention remains separate. |
+| **Container-written files** | A CI step or script that mounts a host directory into a container leaves it removable by the user that cleans it: the container runs as that user (`--user "$(id -u):$(id -g)"`), or, when it must run as root or the service account, it removes or `chown`s the files back from inside a container before it exits (in the cleanup trap). A cleanup that cannot delete is a defect, never hidden with `\|\| true`. |
+| **Scripts CI calls** | A script that both a developer and CI run starts a toolchain container only when it is not already in one: inside a container (`/.dockerenv`, `/run/.containerenv` or `$container`) that has the tool on `PATH` it runs the tool directly, because a job container has no Docker client or daemon. A tool found on a bare host or runner never counts. A job that must start containers (image build, image scan, database compatibility) runs on the host runner with no `container:`. |
 | **Shell context values** | In GitHub Actions, Gitea Actions and Forgejo Actions, pass every `github.*` value used by a `run:` script through that step's `env:` map and use the shell variable. Never interpolate a context expression directly into shell text. This rule covers `run:` scripts; provider expressions in YAML fields such as `if:`, `with:` and `env:` remain valid. |
 | Explicit commands | CI must run explicit `cargo` / `make` commands, not hide core release logic behind undocumented wrappers |
 | Least privilege | CI tokens/permissions default to read-only |
@@ -2572,7 +2574,7 @@ jobs:
       - name: Build local image for scanning
         if: hashFiles('docker/Dockerfile') != ''
         run: |
-          docker build -f docker/Dockerfile -t scan-target:ci .
+          docker build --pull --no-cache -f docker/Dockerfile -t scan-target:ci .
       - name: Trivy image scan
         if: hashFiles('docker/Dockerfile') != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
@@ -2644,7 +2646,7 @@ Build failed → this is a bug, not a note for later; diagnose the root cause an
 
 Every Rust toolchain job in `ci.yml` and `release.yml` uses the job-level `container: image: casjaysdev/rust:latest` with `options: "--user 0:0"`; its steps invoke `cargo` and the image tools directly, without nested `docker run`. Jobs that need a host Docker daemon or provider-native security actions stay on the host runner and do not run Rust toolchain commands. The Docker-wrapped commands in this section show the equivalent local/Makefile invocation only. CI MUST NOT install a Rust toolchain on the runner or run quality-gate commands inside the runtime image (`docker/Dockerfile`), which contains only the final binary.
 
-**Single time source (all providers — GitHub Actions, Gitea/Forgejo, GitLab CI, Jenkins):** every CI job that builds binaries or images captures `BUILD_EPOCH="$(date -u +%s)"` exactly once (GitHub / Gitea / Forgejo: `echo "BUILD_EPOCH=${BUILD_EPOCH}" >> "$GITHUB_ENV"`; GitLab CI and Jenkins: a shell/environment variable set at the top of the stage). Every `cargo build` step exports `BUILD_EPOCH` in its environment so `build.rs` embeds it, every image build passes `--build-arg BUILD_EPOCH="${BUILD_EPOCH}"`, and `BUILD_DATE` is only ever derived from it — `BUILD_DATE="$(date -u -d "@${BUILD_EPOCH}" +%Y-%m-%dT%H:%M:%SZ)"` — where an OCI `org.opencontainers.image.created` annotation needs it. `BUILD_DATE` is never independently captured and never consumed by the cargo build.
+**Single time source (all providers — GitHub Actions, Gitea/Forgejo, GitLab CI, Jenkins):** every CI job that builds binaries or images captures `BUILD_EPOCH="$(date -u +%s)"` exactly once (GitHub / Gitea / Forgejo: `echo "BUILD_EPOCH=${BUILD_EPOCH}" >> "$GITHUB_ENV"`; GitLab CI and Jenkins: a shell/environment variable set at the top of the stage). Every `cargo build` step exports `BUILD_EPOCH` in its environment so `build.rs` embeds it, every image build that ships passes `--build-arg BUILD_EPOCH="${BUILD_EPOCH}"` (an image-scan build ships nothing and uses `--pull --no-cache` instead), and `BUILD_DATE` is only ever derived from it — `BUILD_DATE="$(date -u -d "@${BUILD_EPOCH}" +%Y-%m-%dT%H:%M:%SZ)"` — where an OCI `org.opencontainers.image.created` annotation needs it. `BUILD_DATE` is never independently captured and never consumed by the cargo build.
 
 ### Required Concurrency and Retention Headers
 
@@ -2789,7 +2791,7 @@ For GUI smoke tests in CI, use a virtual X server (e.g., `Xvfb`) and a headless 
 
 - **X11:** `Xvfb`; resize with `xdotool windowsize`, read the result with `xdotool getwindowgeometry`, capture with ImageMagick `import -window root`.
 - **Wayland:** `sway` with `WLR_BACKENDS=headless`, `WLR_RENDERER=pixman` and `WLR_LIBINPUT_NO_DEVICES=1`; resize with `swaymsg resize set`, read the result from `swaymsg -t get_tree`, capture with `grim`. The packaged `sway` binary carries a file capability, so this container runs with `--cap-add SYS_NICE`.
-- **Rendering** is software (Mesa: `mesa-dri-gallium`, `mesa-vulkan-swrast`). A tool the toolchain image lacks is installed in the disposable test container.
+- **Rendering** is software (Mesa: `mesa-dri-gallium`, `mesa-vulkan-swrast`). The toolchain image carries these tools; one it lacks is installed in the disposable test container.
 
 Assert the window geometry after each resize and look at the screenshots. Real GPU drivers and the macOS and Windows window systems are outside this: the report says so, and no task stays open for them.
 
