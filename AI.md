@@ -2966,6 +2966,8 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 
 ## Embedded Datasets and Content (Provenance Before Embedding)
 
+**Embedded data.** `src/data/` holds the static data files embedded in the binary: JSON, plain text, Markdown, man pages (`.1` to `.9`), CSV, YAML and other non-executable data the program reads, in subdirectories as needed (for example `src/data/man/1/`, `src/data/man/2/` and `src/data/man/7/`), and the whole tree is embedded. It never holds source code, secrets, security databases or anything written at run time.
+
 **Any third-party dataset or content a project embeds or ships (word lists, quote or joke collections, place and postal data, images, fonts, icons, translations, GeoIP-style databases) needs documented provenance BEFORE it is embedded.**
 
 | Required | Rule |
