@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612310751
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612310758
 
 **Name**: {project_name}
 
@@ -1603,8 +1603,8 @@ All machine-dependent settings MUST be detected at runtime on the target machine
   ```
 
   - **Only this, only there.** The line `app_reset:` stands under the heading `## App reset` of `SPEC.md`, outside code blocks and comments, with a truthy value ("Boolean Handling"). No file, an absent section or line, a falsey, empty or unrecognized value, or two lines that disagree all mean off. `AI.md` (the example above included), `IDEA.md`, `TODO.AI.md`, a configuration key, an environment variable, a CLI flag and an API call can never turn it on.
-  - **The AI sets and removes it, on the user's word.** When the user asks to turn the reset on or off, or to force one, the AI writes, changes or removes these lines; apart from the temporary rule below, it never does so on its own initiative and never proposes a reset as a fix; the check of `SPEC.md` after a newer cutoff leaves it as it is.
-  - **Decided at build time.** The binary carries one constant, `AppReset`, set from `SPEC.md` when it is built and `false` by default. With `false`, step 0 does nothing: nothing is compared, dropped or deleted. A test fails when the constant and `SPEC.md` disagree.
+  - **The AI sets and removes it, for two reasons only.** The temporary rule below, and the user asking to turn the reset on or off or to force one; where the two differ the user's word wins. The AI has no other ground to write these lines and never proposes a reset as a fix; the check of `SPEC.md` after a newer cutoff leaves it as it is.
+  - **Decided at build time.** The binary carries one constant, `AppReset`, set from `SPEC.md` when it is built and `false` by default. With `false`, step 0 changes nothing: it only reads the record to give the one WARN below, and drops and deletes nothing. A test fails when the constant and `SPEC.md` disagree.
   - **Off and behind the cutoff:** nothing is deleted; one WARN says the install is older than the cutoff and `app_reset` is not set, and startup continues.
   - **On:** an install is still reset only when its record is older than the cutoff, so a restart never resets it twice.
   - **`reset_cutoff` (optional).** A `%Y%m%d%H%M` under the same heading, read only while `app_reset` is truthy. The cutoff in force is the later of it and this specification's, and the value recorded at first run is the later of it and the title line's timestamp, so one value resets an install exactly once. To force another reset, the AI sets a newer value (the current time, `date +%Y%m%d%H%M`) when the user asks. A value that is not twelve digits or lies in the future fails the build. It is set at build time as the constant `AppResetCutoff`.
