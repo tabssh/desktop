@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311018
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311053
 
 **Name**: {project_name}
 
@@ -1136,7 +1136,7 @@ docker/
 
 ### Toolchain Image
 
-**All Rust projects use `casjaysdev/rust:latest` — never create `docker/Dockerfile.build` or `build-toolchain.yml` for Rust.** The maintained image includes everything any Rust project needs:
+**All Rust projects use `casjaysdev/rust:latest` by default, with no `docker/Dockerfile.build` and no `build-toolchain.yml`.** A genuine custom need the image cannot satisfy allows a `docker/Dockerfile.build` that is `FROM casjaysdev/rust:latest` (extend, never replace) and states the need in a comment at its top; `build-toolchain.yml` then builds it as `{project_org}/{project_name}:build`, and CI pulls that image and never builds it. The maintained image includes everything an ordinary Rust project needs:
 
 - Latest stable toolchain + nightly (minimal profile with miri and rust-src)
 - Components: `rustfmt`, `clippy`, `rust-src`, `rust-analyzer`, `llvm-tools-preview`
@@ -1169,7 +1169,7 @@ docker/
 - `probe-rs` — embedded debugging
 - `bacon` — background cargo runner
 
-CI workflows reference this image directly: `container: image: casjaysdev/rust:latest`. No `cargo install`, no `rustup` in CI, no `ensure-build-image` job, no `build-toolchain.yml`.
+CI workflows reference this image directly: `container: image: casjaysdev/rust:latest`. No `cargo install`, no `rustup` in CI, no `ensure-build-image` job, no `build-toolchain.yml` by default.
 
 ### OCI Annotations (No LABEL Policy)
 
@@ -1268,7 +1268,7 @@ By default `casjaysdev/rust:latest` carries no GUI-stack C dev libraries at link
 
 ### CI/CD Workflow Pattern
 
-All Rust CI jobs run inside `casjaysdev/rust:latest`. Never `apk add`, `cargo install`, or `rustup` in a workflow `run:` step — every tool is already in the image. No `ensure-build-image` pre-flight, no `build-toolchain.yml`.
+All Rust CI jobs run inside `casjaysdev/rust:latest`. Never `apk add`, `cargo install`, or `rustup` in a workflow `run:` step — every tool is already in the image. No `ensure-build-image` pre-flight, no `build-toolchain.yml` by default.
 
 Canonical job pattern for `ci.yml` / `release.yml`:
 
@@ -2277,7 +2277,7 @@ Every project ships workflow files for all five CI/CD providers. Same gates, dif
 1. **Security-only workflows** (secret scan, SHA/digest policy, dependency audit) — no build dependency; safe to add anytime
 2. **`ci.yml`, `release.yml` and `docker.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
 
-Rust projects never have `build-toolchain.yml` — `casjaysdev/rust:latest` is maintained externally and needs no per-project rebuild workflow.
+Rust projects have no `build-toolchain.yml` by default — `casjaysdev/rust:latest` is maintained externally and needs no per-project rebuild workflow; the workflow exists only beside a justified `docker/Dockerfile.build`.
 
 | Provider | Workflow location | Syntax |
 |----------|------------------|--------|
@@ -3259,7 +3259,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] `site.txt` exists only if there is a real official site URL
 - [ ] `docker/Dockerfile` (always, when project ships a container), `docker/Dockerfile.dev` (project-specific — when a debug-mode image is shipped), `docker/docker-compose.yml`, `docker/docker-compose.dev.yml`, `docker/docker-compose.test.yml`, and `docker/rootfs/usr/local/bin/entrypoint.sh` exist as needed; `Dockerfile` is the runtime image
 - [ ] `.dockerignore` exists at project root with Rust-specific entries (`target/`, plus the standard exclusions from `dockerfile_conventions.md` → ".dockerignore")
-- [ ] `docker/Dockerfile.build` does not exist — Rust projects always use `casjaysdev/rust:latest` directly; no custom toolchain image is ever needed
+- [ ] `docker/Dockerfile.build` does not exist unless a genuine custom need justifies it (then `FROM casjaysdev/rust:latest`, the reason in a comment at its top) — Rust projects use `casjaysdev/rust:latest` by default
 - [ ] If IDEA.md documents a `*-sys` exception requiring system dev libs at build time, only the minimum set needed by that crate is added to the image — by default the image carries no GUI-stack C dev libs (PART 0 → "Rust-Only Application")
 - [ ] If GUI is in scope, X11 and Wayland forwarding sample commands are documented and work against real Xorg/XWayland and Wayland sessions
 - [ ] `rust-toolchain.toml` pins the toolchain; `.cargo/release-paths.toml` remaps paths and sets the static-link rustflags of the four statically linked targets for release builds; no `.cargo/config.toml` sets `+crt-static`
@@ -3275,7 +3275,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 
 ## Implementation Checklist
 
-- [ ] `ci.yml` and `release.yml` use `container: image: casjaysdev/rust:latest` — no `ensure-build-image` pre-flight, no `build-toolchain.yml`
+- [ ] `ci.yml` and `release.yml` use `container: image: casjaysdev/rust:latest` — no `ensure-build-image` pre-flight, no `build-toolchain.yml` (a justified `docker/Dockerfile.build` replaces this with its pulled `:build` image)
 - [ ] Core logic is shared across the GUI, TUI and CLI surfaces declared in IDEA.md
 - [ ] Runtime mode auto-detect follows GUI → TUI → CLI priority among the surfaces declared in IDEA.md
 - [ ] If GUI is declared, it is not auto-selected in SSH/MOSH/remote-shell contexts
