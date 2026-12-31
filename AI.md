@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612310742
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612310751
 
 **Name**: {project_name}
 
@@ -1599,14 +1599,17 @@ All machine-dependent settings MUST be detected at runtime on the target machine
   ## App reset
 
   app_reset: true
+  reset_cutoff: 202601311200
   ```
 
   - **Only this, only there.** The line `app_reset:` stands under the heading `## App reset` of `SPEC.md`, outside code blocks and comments, with a truthy value ("Boolean Handling"). No file, an absent section or line, a falsey, empty or unrecognized value, or two lines that disagree all mean off. `AI.md` (the example above included), `IDEA.md`, `TODO.AI.md`, a configuration key, an environment variable, a CLI flag and an API call can never turn it on.
-  - **Only the user writes it.** The AI never adds, changes or removes the override, and never proposes it as a fix; the check of `SPEC.md` after a newer cutoff leaves it as it is.
+  - **The AI sets and removes it, on the user's word.** When the user asks to turn the reset on or off, or to force one, the AI writes, changes or removes these lines; apart from the temporary rule below, it never does so on its own initiative and never proposes a reset as a fix; the check of `SPEC.md` after a newer cutoff leaves it as it is.
   - **Decided at build time.** The binary carries one constant, `AppReset`, set from `SPEC.md` when it is built and `false` by default. With `false`, step 0 does nothing: nothing is compared, dropped or deleted. A test fails when the constant and `SPEC.md` disagree.
   - **Off and behind the cutoff:** nothing is deleted; one WARN says the install is older than the cutoff and `app_reset` is not set, and startup continues.
   - **On:** an install is still reset only when its record is older than the cutoff, so a restart never resets it twice.
-  - **Turning it off:** the user removes the section and the project is built again. No reset code runs after that.
+  - **`reset_cutoff` (optional).** A `%Y%m%d%H%M` under the same heading, read only while `app_reset` is truthy. The cutoff in force is the later of it and this specification's, and the value recorded at first run is the later of it and the title line's timestamp, so one value resets an install exactly once. To force another reset, the AI sets a newer value (the current time, `date +%Y%m%d%H%M`) when the user asks. A value that is not twelve digits or lies in the future fails the build. It is set at build time as the constant `AppResetCutoff`.
+  - **Turning it off:** `app_reset: false`, or removing the section once the temporary rule below is gone; the project is then built again, and no reset code runs.
+- **Temporary, while migrations are off: the AI turns the reset on.** In every project the AI adds the override to `SPEC.md` (creating the file when there is none) when it next works on the project, with the extra line `set_by: specification` under the same heading. It adds nothing when `SPEC.md` already has an `app_reset` line, and never changes a line the user decided, `app_reset: false` included. When this specification no longer holds this paragraph, the AI removes every `## App reset` section marked `set_by: specification`, and the next build carries no reset.
 - **A newer reset cutoff also regenerates the project's Markdown.** The AI reads and does everything in PARTS 0–4 again: every Markdown file this specification has the project generate (loaders, `.claude/rules/`, README, license notices) is regenerated from the current `AI.md`, and generated rules and files it no longer defines are removed; a hand-written document is brought up to date, not deleted. `AI.md` is never changed by this. `IDEA.md` is not regenerated but is updated wherever it relies on a rule, key, name or feature of an older `AI.md`, without changing the product it describes. `SPEC.md` is checked against the current `AI.md`: an entry that is now covered or contradicted is removed or corrected. `TODO.AI.md` keeps only items that still apply. The regenerated `CLAUDE.md` records the cutoff, so this happens once per cutoff.
 
 ## Logging & Log Rotation
