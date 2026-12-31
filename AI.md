@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612310843
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612310909
 
 **Name**: {project_name}
 
@@ -1832,6 +1832,43 @@ auto-detect `NO_COLOR` — check the resolved `color_enabled` result before
 constructing styles and fall back to `Style::default()` (no `fg`/`bg`) when
 it returns `false`. Raw ANSI escapes in the CLI path must use the same
 resolved result.
+
+## Project Commands
+
+**The binary's own commands, such as `{project_name} search` or `{project_name} --dir {dir} restore {backup}`, exist only when `IDEA.md` declares them.** They are declared under `## Business logic`; a project with no commands has no section. The AI never invents, renames or removes one.
+
+```markdown
+### Commands
+
+| Command | Arguments | Flags | Description |
+|---------|-----------|-------|-------------|
+| `search` | `<query>` | `--limit {n}=20` | Search the entries |
+| `ls` | `[path]` | `--sort {name\|size}=name` | List entries |
+| `remote add` | `<name> <url>` | `--force` | Add a remote |
+| `restore` | `<backup>` | - | Restore a backup |
+
+### Global flags
+
+| Flag | Value | Default | Config key | Description |
+|------|-------|---------|------------|-------------|
+| `--dir` | `{dir}` | current directory | `defaults.dir` | Work in this directory |
+```
+
+| Part | Rule |
+|------|------|
+| **Command** | Lowercase words with hyphens; a space makes a nested command (`remote add`). No aliases unless the table lists them |
+| **Arguments** | `<name>` is required, `[name]` is optional, `...` after the name takes several; `--` ends flag parsing |
+| **Flags** | Long form only (`--name value` and `--name=value`); `{a\|b}` lists the allowed values; `=x` is the default; a flag with no value is boolean and takes every truthy and falsey value |
+| **Global flags** | Declared by the project, valid before or after the command. A flag with a stored default names its config key, `defaults.{flag}` |
+| **Built-in names** | No project command or flag reuses a built-in name. The universal flags keep their meaning and are never redefined. |
+| **Order** | `{project_name} [global flags] [command [command flags] [arguments]]`; with no command the binary behaves as this specification says for no arguments |
+| **Errors** | An unknown command or flag, a missing argument or a bad value is a usage error: the message names it, shows the command's help and exits `2`. A failed command exits `1` |
+| **Help** | `--help` lists the commands with their descriptions; `{command} --help` shows that command's arguments, flags and defaults, and never needs privileges |
+| **Completion and man page** | Every command and flag is in the shell completions and the man page |
+| **Text** | Descriptions and messages use translation keys; command and flag names are never translated |
+| **Output** | Follows the color, `NO_COLOR` and TTY rules; machine-readable output goes to stdout and messages to stderr |
+| **Implementation** | `clap`, never hand-rolled parsing; each command is one handler that calls the same service code the GUI and TUI use, never a second implementation |
+| **Tests** | Each command has tests for success, a usage error and a failure, and for `--help` |
 
 ## Theme System (GUI / TUI / CLI)
 
