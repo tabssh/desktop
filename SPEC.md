@@ -204,3 +204,8 @@ Source: `ssh/connection/EmojiFingerprint.kt`.
 
 Credentials never expire on a timer. A `passwordTTL` value in an old file is
 read and ignored.
+
+## App reset
+
+app_reset: true
+set_by: specification
