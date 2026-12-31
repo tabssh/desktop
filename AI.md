@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612301451
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612310625
 
 **Name**: {project_name}
 
@@ -1352,7 +1352,7 @@ docker run --rm \
 - It overrides the devel rule for local builds and should stay in sync with package metadata
 - Use semantic versions unless the project intentionally uses another documented scheme
 - Only the Makefile reads it, for local builds; CI/CD workflows derive VERSION from the pushed tag (a leading `v` or `V` stripped) and never read it
-- If missing or empty, the Makefile uses the devel rule (short commit id)
+- If missing or empty, the Makefile uses the devel rule (short commit id; build time outside git)
 
 ## `site.txt` (Optional Official Site)
 
@@ -1400,8 +1400,10 @@ BINDIR      = $(PROJECT_TMP_DIR)/rust/bin
 RELDIR      = $(PROJECT_TMP_DIR)/rust/release
 TARGET      ?= x86_64-unknown-linux-musl
 
-# Local builds only: VERSION env (user override, AI never sets it) > non-empty release.txt > devel rule (short commit id, "devel" outside git)
-VERSION     ?= $(shell v=; [ -r release.txt ] && v=$$(tr -d '[:space:]' < release.txt); if [ -n "$$v" ]; then echo "$$v"; else git rev-parse --short=7 HEAD 2>/dev/null || echo devel; fi)
+# Local builds only: VERSION env (user override, AI never sets it) > non-empty release.txt > devel rule (short commit id, build time %Y%m%d%H%M outside git)
+VERSION     ?= $(shell v=; [ -r release.txt ] && v=$$(tr -d '[:space:]' < release.txt); if [ -n "$$v" ]; then echo "$$v"; else git rev-parse --short=7 HEAD 2>/dev/null || date -u +%Y%m%d%H%M; fi)
+# Evaluated once, so every target of one run builds the same version
+VERSION := $(VERSION)
 COMMIT_ID   := $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo "N/A")
 # BUILD_EPOCH is the single captured time source - captured once per build
 BUILD_EPOCH := $(shell date -u +%s)
@@ -1589,6 +1591,7 @@ All machine-dependent settings MUST be detected at runtime on the target machine
 - Secrets must not be stored in world-readable files
 - **Unknown keys are removed:** a key neither this specification nor IDEA.md defines is deleted from the config file when it is loaded, with a `.bak` copy beside it, an atomic rewrite and kept comments
 - **No migrations:** there is no legacy key name, renamed-file upgrade or schema conversion, and none is added until the user declares that migrations start at a named specification version. The application records the `%Y%m%d%H%M` of this specification's title line as `template_version` in its config file; at start, a config or database whose recorded value is missing or older than the reset cutoff `202612301451` is recreated with defaults, with one WARN naming both versions
+- **Existing migrations are removed:** a project that carries migration code deletes all of it (migration files, tools and commands, data conversions, legacy key, path and format handling, schema rebuilds, and their tests and documentation); every schema is written in its final form
 
 ## Logging & Log Rotation
 
@@ -2122,7 +2125,7 @@ No hidden telemetry. Any analytics, crash reporting, or update pings must be doc
 | Pinned actions | Third-party actions pinned to full commit SHAs; verify runtime and maintenance status on every SHA update |
 | No unsafe fork secrets | Fork PRs do not receive secrets or publish permissions |
 | Secret scanning | truffleHog on push, PR and weekly: `verified` and `unknown` block range scans, `verified` blocks full-history scans; exclusions only in `.github/trufflehog-exclude.txt`; doc examples use `{user}:{password}` placeholders (see Secret Scan Job) |
-| Version precedence | CI release = pushed tag with a leading `v` or `V` stripped; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > devel rule (short commit id, `devel` outside git) |
+| Version precedence | CI release = pushed tag with a leading `v` or `V` stripped; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > devel rule (short commit id; outside git the UTC build time `%Y%m%d%H%M`) |
 | **Generated text is fully expanded** | Release notes, release names and descriptions, asset names and links, labels and any other text a workflow generates MUST contain real values, never a literal `${VAR}`, `${{ … }}` or a spec placeholder such as `{project_name}`. Shell: build a file with an unquoted heredoc or `printf` (a quoted heredoc is only for text that must stay literal). GitHub/Gitea/Forgejo YAML values use `${{ env.X }}`; shell `${X}` is not expanded there. GitLab keywords outside `script:` (`release:` name, description and assets, `artifacts:paths`) expand only `$VAR` / `${VAR}`, never `${VAR:0:7}` or `${VAR#v}`: compute the value in an upstream job and pass it with a dotenv report. Jenkins: Groovy `"…"` strings interpolate, `'…'` strings do not. Any workflow that builds its own notes or description file runs the guard step below before publishing |
 | Site precedence | `site.txt` wins when present |
 | Verifiable outputs | Releases publish aggregate `sha256.txt` / `sha512.txt` checksum files and an SBOM (always); provenance/attestation when the platform supports it |
