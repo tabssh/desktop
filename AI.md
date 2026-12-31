@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311450
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311520
 
 **Name**: {project_name}
 
@@ -232,7 +232,7 @@ If this project ships a GUI surface, it MUST support **both** X11 and Wayland as
 - Display detection at runtime must consider `WAYLAND_DISPLAY` AND `DISPLAY` and pick the appropriate backend
 - GUI smoke testing inside Docker MUST be runnable against both an X11 socket and a Wayland socket: virtual ones inside the container (no desktop needed, "GUI verification") or, where the host has a desktop, forwarded from it (see PART 5 → "Docker Rule")
 - IDEA.md may declare GUI out of scope, but it may NOT declare "X11 only" or "Wayland only"
-- Reconciling X11/Wayland with the static-binary rule (see "Single Static Binary" below): use display crates that avoid **link-time** C dependencies. For X11, the preferred option is `x11rb` (pure-Rust, talks to the X server's Unix socket directly with no `libX11` involvement); `x11-dl` is also acceptable because it `dlopen`s `libX11` lazily at runtime instead of link-time. For Wayland, use `wayland-client` / `wayland-rs` with the `dlopen` feature, which removes the link-time dependency on `libwayland-client.so` by loading it lazily at runtime. In all of these cases the binary has no link-time C dependency for display I/O — that is the rule. The Rust GUI ecosystem (e.g., `winit`, and toolkits built on it) typically relies on `x11-dl` + `wayland-client+dlopen`; that path is compliant.
+- Reconciling X11/Wayland with the static-binary rule: Linux builds speak both protocols from Rust, with `x11rb` and `wayland-client` without `client_system`. `x11-dl`, `winit` and `dlopen` features load shared libraries at run time, which a static binary cannot, so Linux builds use none of them ("Built-in GUI").
 
 ## ⚠️ CRITICAL: Rust-Only Application
 
@@ -248,7 +248,7 @@ This project's source code is **exclusively Rust**.
 
 ## ⚠️ CRITICAL: Single Static Binary
 
-The required deliverable for each supported target is **one statically linked default binary** that runs without external runtime dependencies on the user's system beyond the kernel. It contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, the separate GUI artifact in "GUI Build Separation" is an additional deliverable and may use the platform's required runtime graphics libraries.
+The required deliverable for each supported target is **one statically linked default binary** that runs without external runtime dependencies on the user's system beyond the kernel. It contains the declared CLI/TUI surfaces. When IDEA.md declares a GUI, it is built into the same binary ("Built-in GUI").
 
 **Required build outputs per target:**
 
@@ -262,14 +262,14 @@ The required deliverable for each supported target is **one statically linked de
 | `x86_64-apple-darwin` / `aarch64-apple-darwin` | system frameworks only (Apple does not allow static libSystem) | "Static" here means: no third-party dynamic libraries; only Apple-provided frameworks resolved at runtime |
 
 **Rules:**
-- No `glibc` runtime dependency on the default static Linux release artifact — musl by default. A separately named Linux GUI artifact follows "GUI Build Separation" and documents its required platform runtime libraries. BSD default artifacts use the platform's native libc and are statically linked where the platform allows.
+- No `glibc` runtime dependency on the default static Linux release artifact — musl by default. A declared GUI keeps the Linux binary static ("Built-in GUI"). BSD default artifacts use the platform's native libc and are statically linked where the platform allows.
 - A BSD artifact may link the base system libc dynamically where the build environment has no static libraries for it; the static rule is about third-party libraries. It is cross-compiled in the Docker image when the image can link the target, and otherwise built and tested inside a QEMU/KVM guest of that BSD, the one toolchain environment allowed besides Docker, never on the host
 - No third-party `.so` / `.dylib` / `.dll` shipped alongside the binary
 - The static check, for every release target: On Linux musl, `readelf -d` shows no `NEEDED` entry and `readelf -l` shows no interpreter (a `static-pie` or statically linked ELF). A Windows executable imports only Windows OS system DLLs (including `KERNEL32`, `ADVAPI32`, `bcrypt`, `bcryptprimitives`, `ntdll` and the `api-ms-*` Universal CRT forwarders), never a MinGW runtime DLL or a third-party DLL. macOS and BSD follow the platform lines of the single-static-binary rule. A crate that vendors C is allowed when the release binary of every target passes this check; it was verified in `casjaysdev/rust:latest` for `rustls` with the `aws-lc-rs` provider (`x86_64-unknown-linux-musl` static-pie, `aarch64-unknown-linux-musl` statically linked through `cargo zigbuild`, `x86_64-pc-windows-gnu` with system DLLs only; `aarch64-pc-windows-gnullvm` with system DLLs only).
 - No `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, or wrapper-script tricks to find runtime libs
 - `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl` inside the Docker image MUST produce a binary that passes a "no unexpected dynamic deps" check (`ldd`, `llvm23-otool -L`, `llvm23-objdump -p`) appropriate to the target
 - X11 and Wayland are runtime-discovered display sockets, not link-time dependencies — see "X11 AND Wayland Are Both Required"
-- The GUI is not part of the default static artifact: when IDEA.md declares a GUI, it is the separate `gui` artifact ("GUI Build Separation")
+- A declared GUI is part of that binary ("Built-in GUI")
 - Plugin systems, `dlopen` of arbitrary user code, and runtime extension loading from disk are forbidden unless IDEA.md explicitly defines a hardened plugin contract
 
 ## ⚠️ CRITICAL: Self-Contained Assets
@@ -458,7 +458,7 @@ The application may make outbound network calls to consume remote services it de
 
 **Network listening sockets (TCP/UDP) are allowed only in daemon mode** — a project that accepts inbound network connections MUST satisfy PART 14; otherwise the application opens no network listening sockets. Unix domain sockets and named pipes are local IPC, not network listening — they are governed by "Local Client/Server (IPC) Mode" below, not by PART 14.
 
-**Distribution model:** one default statically linked binary per supported target; when IDEA.md declares a GUI, the separately named GUI artifact is an additional deliverable under PART 5 → "GUI Build Separation." Everything the default artifact needs at runtime — UI assets, fonts, icons, default config, schemas, templates, locales — is embedded inside that binary. See PART 0 → "Single Static Binary" and "Self-Contained Assets."
+**Distribution model:** one default statically linked binary per supported target; a declared GUI is built into it (PART 5 → "Built-in GUI"). Everything the default artifact needs at runtime — UI assets, fonts, icons, default config, schemas, templates, locales — is embedded inside that binary. See PART 0 → "Single Static Binary" and "Self-Contained Assets."
 
 ## Local Client/Server (IPC) Mode
 
@@ -564,7 +564,7 @@ Distribution artifact names follow the schema:
 
 ## GUI/TUI/CLI Capability Rule
 
-- When IDEA.md declares GUI, the application provides all three GUI, TUI and CLI surfaces through the same application program; the GUI build artifact includes all three surfaces
+- When IDEA.md declares GUI, the application provides all three GUI, TUI and CLI surfaces through the same application program; that one program includes all three surfaces
 - Without GUI, IDEA.md declares which of TUI and CLI the primary application binary provides
 - If GUI exists, it is the preferred interactive experience on capable local desktops
 - If TUI exists, it is the preferred interactive fallback for capable terminals
@@ -879,9 +879,9 @@ This is the recommended starting point for satisfying common application needs w
 | Locale / i18n | `icu4x` (pure-Rust ICU rewrite) | system ICU via `icu-sys` |
 | Filesystem watching | `notify` (pure-Rust backends), `walkdir` | — |
 | Config files | `figment`, `config`, `confy` | — |
-| Window + input (GUI) | `winit` (cross-platform; on Linux uses `x11-dl` + `wayland-client` with `dlopen` — both are runtime-loaded, no link-time C dep, see PART 0 → "X11 AND Wayland Are Both Required") | `glfw-sys`, `sdl2-sys` |
-| Renderer (GUI) | `wgpu` (talks Vulkan / Metal / DX12 / GL via runtime loaders, no C-link) | hand-rolled `gl-sys` / `vulkan-sys` link-time deps |
-| GUI toolkit | `egui`, `iced`, `slint`, `floem`, `dioxus` (native renderer mode) — all pure Rust on top of `winit` + `wgpu` | `gtk-rs`, `qt-*`, `fltk-rs`, `tauri` (uses platform webview) |
+| Window + input (GUI) | Linux: `x11rb` and `wayland-client` (without `client_system`), `kbvm` keymaps; macOS and Windows: `winit` through `eframe` | `glfw-sys`, `sdl2-sys`, `winit` on Linux |
+| Renderer (GUI) | Linux: CPU (`egui_software_backend`); macOS and Windows: `wgpu` through `eframe` | `wgpu` on Linux, link-time `gl-sys` / `vulkan-sys` |
+| GUI toolkit | `egui` | `iced`, `slint`, `gtk-rs`, `qt-*`, `fltk-rs`, `tauri` |
 | Font rendering | `fontdue`, `swash`, `ttf-parser`, `cosmic-text` | `freetype-sys`, `harfbuzz-sys` |
 | Image decoding | `image`, `kamadak-exif`, `zune-image` | `libjpeg-sys`, `libpng-sys` |
 | TUI | `ratatui` + `crossterm` (pure Rust on Windows / Unix) | `ncurses-rs` (links system ncurses) |
@@ -894,7 +894,7 @@ This is the recommended starting point for satisfying common application needs w
 | Networking primitives | `tokio` / `async-std` / std `net` types | — |
 | Process / IPC | `interprocess` (cross-platform Unix-socket / named-pipe abstraction in pure Rust) | C-linked IPC bindings |
 | UUID / hashing helpers | `uuid`, `blake3`, `xxhash-rust`, `ahash` | — |
-| Display protocol (Linux/BSD) | `x11rb` (pure-Rust X11) **or** `x11-dl` (dlopen-style); `wayland-client` / `wayland-rs` with the `dlopen` feature (no link-time `libwayland-client`) | `xlib-sys`, `x11` (link-time-loaded variants only) |
+| Display protocol (Linux) | `x11rb` (pure-Rust X11); `wayland-client` with its Rust backend | `x11-dl`, `xlib-sys`, `x11`, the `dlopen` features |
 
 This list is not exhaustive; treat it as the starting point. When introducing a new dependency:
 
@@ -984,10 +984,10 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [target.aarch64-pc-windows-gnullvm]
 rustflags = ["-C", "target-feature=+crt-static"]
 ```
-- The default release artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary"); a declared GUI also produces the separate artifact defined by "GUI Build Separation"
+- The default release artifact MUST be a single statically linked binary per target (PART 0 → "Single Static Binary"); a declared GUI is built into it ("Built-in GUI")
 - Keep the static-link rustflags in `.cargo/release-paths.toml`, which only release commands load, and name `--target` on every one of them; never put `+crt-static` in `.cargo/config.toml`, `[build] rustflags` or `RUSTFLAGS`, because a command without `--target` (`cargo test`, `cargo clippy`, a coverage run) would apply it to proc-macros and build scripts on the musl image host, which cannot build them statically. Do not set `RUSTFLAGS` because it overrides configured rustflags. The image has no MSVC toolchain, so `*-pc-windows-msvc` is not an option; use musl targets for Linux; for BSDs, use the platform's native target triple and statically link where the platform allows
 - All runtime assets are embedded at compile time; the repo's `assets/` directory is build-time input only (PART 0 → "Self-Contained Assets")
-- A static-binary self-check runs as part of CI for every default artifact (`ldd` on Linux musl artifacts must show "not a dynamic executable" or only kernel-vDSO; `llvm23-otool -L` on macOS must show only Apple-provided frameworks; `llvm23-objdump -p` on Windows GNU/static-CRT builds must show only Windows OS system DLLs). When a GUI artifact exists, a separate check permits only the platform runtime libraries documented by "GUI Build Separation".
+- A static-binary self-check runs as part of CI for every default artifact (`ldd` on Linux musl artifacts must show "not a dynamic executable" or only kernel-vDSO; `llvm23-otool -L` on macOS must show only Apple-provided frameworks; `llvm23-objdump -p` on Windows GNU/static-CRT builds must show only Windows OS system DLLs). On Windows and macOS the check permits the OS graphics libraries a declared GUI uses.
 - If a workspace is used, keep one top-level `Cargo.toml` as the build entry point
 - Recommended release profile in `Cargo.toml`:
 
@@ -1082,35 +1082,26 @@ The `assets/` directory in the repo holds source files (fonts, icons, default th
 
 **Operator-side install (the fourth exception).** `--service --install` (PART 4) and the packages and installers (PART 5) place the binary at the service path (`/usr/local/bin/{project_name}`) on the machine that will run it. That is the operator's action on their own system: AI sessions and development workflows never run it on the development machine, and the rules above stay in force there.
 
-## GUI Build Separation
+## Built-in GUI
 
-**A GUI loads the platform's graphics libraries at run time, which a static binary cannot do on Linux, so the GUI is compiled out of every default build.** This is the one exception to "Single Static Binary".
+**Built-in GUI (REQUIRED).** When IDEA.md declares a GUI it is compiled into `{project_name}`: one binary per target, no separate GUI file, and the display auto-detect rule picks GUI, TUI or CLI at run time. No `gui` cargo feature exists. Linux builds stay fully static (musl): `egui` widgets are rendered on the CPU (`egui_software_backend` with its default features off), presented with `x11rb` on X11 and `wayland-client` (without `client_system`) on Wayland, with `kbvm` for keymaps; the Linux dependency tree holds no `winit`, `x11-dl`, `wgpu` or linked `wayland-sys`, and a `cargo tree` check fails when it does. Windows and macOS use `eframe` (winit over the OS graphics libraries). BSD has no GUI backend yet. A static X11 window with `egui` widgets and a working click was verified on 2026-12-31.
 
-| Artifact | Contents |
-|----------|----------|
-| `{project_name}-{os}-{arch}` | Built without the `gui` cargo feature: static, CLI and TUI; a forced GUI mode reports `gui_unavailable` and never degrades |
-| `{project_name}-gui-{os}-{arch}` | The same program with GUI, TUI and CLI, built with `--features gui` for Linux (`{arch}-unknown-linux-gnu` through `cargo zigbuild`, dynamically linked), macOS and Windows only, never BSD; its package documents the required platform runtime libraries |
-| `{project_name}-agent-{platform}-{arch}{.ext}` | Separate agent process, only when IDEA.md declares an agent; it is not built from the GUI-feature entry point |
-
-- Every release job and every release target of the Makefile that builds the default artifact also builds the GUI artifact when GUI code exists, and uploads it beside the default one with the same checksums
-- A project whose IDEA.md declares the GUI as its only surface ships the GUI artifact as its deliverable
-- Linux: a crate that would link a system library at build time is used in its run-time loading mode (for Slint's `fontique`, the `fontconfig-dlopen` feature); nothing is linked at build time
-- Windows: `x86_64-pc-windows-gnu` GUI builds use `cargo build` (the MinGW linker has the DirectX libraries), `aarch64-pc-windows-gnullvm` uses `cargo zigbuild` (the toolchain image provides them)
-- GUI packaging (MSI, DMG, AppImage, deb, rpm) wraps the GUI artifact
-- An update never replaces one artifact with the other
+- A project whose IDEA.md declares the GUI as its only surface ships the same single binary
+- GUI packaging (MSI, DMG, AppImage, deb, rpm) wraps that binary
+- A forced GUI mode with no display or no backend reports `gui_unavailable` and never degrades
 
 ## Release Artifacts
 
-- The default primary binary follows the naming schema `{project_name}-{platform}-{arch}{.ext}` defined in PART 2 → "Binary Model" — one statically linked file, `-musl`/vendor/ABI tokens stripped. A declared GUI also publishes the separately named GUI artifact below.
+- The default primary binary follows the naming schema `{project_name}-{platform}-{arch}{.ext}` defined in PART 2 → "Binary Model" — one statically linked file, `-musl`/vendor/ABI tokens stripped.
 - When IDEA.md declares an agent, publish `{project_name}-agent-{platform}-{arch}{.ext}` for each supported agent target; the default application binary remains `{project_name}-{platform}-{arch}{.ext}` and does not gain a `-cli` suffix.
 - Each release MUST publish artifacts for at minimum: `{project_name}-linux-amd64`, `{project_name}-linux-arm64`, `{project_name}-windows-amd64.exe`, `{project_name}-windows-arm64.exe`, `{project_name}-darwin-amd64`, `{project_name}-darwin-arm64` (subset acceptable only when IDEA.md narrows platform scope)
-- A static-linkage verification step checks every default artifact: `ldd` / `llvm23-otool -L` / `llvm23-objdump -p` output is captured and checked against the platform allowlist (kernel vDSO, Apple system frameworks, Windows OS system DLLs). A GUI artifact is checked separately against its documented platform runtime libraries; undeclared or third-party dynamic dependencies fail the release.
+- A static-linkage verification step checks every default artifact: `ldd` / `llvm23-otool -L` / `llvm23-objdump -p` output is captured and checked against the platform allowlist (kernel vDSO, Apple system frameworks, Windows OS system DLLs). A declared GUI adds only OS libraries on Windows and macOS and nothing on Linux; any other dynamic dependency fails the release.
 - If an agent is declared, verify its artifact for every supported target, including its renamed-executable help/version output and its declared runtime dependencies.
 - No companion files (no `.so`, `.dylib`, `.dll`, no asset bundles, no font directories) ship next to the binary
 - Include two aggregate checksum files covering every other published asset — `sha256.txt` (SHA-256) and `sha512.txt` (SHA-512), standard `{hash}  {filename}` format — uploaded as release assets; neither manifest is included in either list, and both use the same pre-captured asset list; never per-artifact sidecar files
 - Include release notes that describe actual changes
 - Include an SBOM (always — generated via `cargo-cyclonedx`; see PART 10 → "Suggested CI Steps" for the invocation, PART 11 → "Required Tooling" for the tool pin). Include provenance/attestation via `actions/attest-build-provenance` when the release platform supports it; always set `provenance: false` on `docker/build-push-action` steps
-- If GUI packaging exists (MSI, DMG, AppImage, deb, rpm, etc.), the package wraps the GUI artifact ("GUI Build Separation"), or the static binary for a package without a GUI, plus desktop integration metadata; package metadata lives in `packaging/`
+- Packages (MSI, DMG, AppImage, deb, rpm, etc.) wrap the one binary, plus desktop integration metadata; package metadata lives in `packaging/`
 
 ## Docker Rule
 
@@ -1259,12 +1250,12 @@ This rule ensures every workflow, Dockerfile, and Makefile keeps working after a
 
 ### Build-Time vs Runtime Linkage of Display Libraries
 
-By default `casjaysdev/rust:latest` carries no GUI-stack C dev libraries at link time. Whether the image ships them or not, the produced release binary MUST NOT have a **link-time** dependency on them. Display-related C libraries reach the binary only via runtime `dlopen`, on demand, when a real GUI session is started.
+By default `casjaysdev/rust:latest` carries no GUI-stack C dev libraries at link time. A release binary never needs one: the Linux GUI loads no display library at link time or at run time ("Built-in GUI").
 
-- **X11**: prefer the pure-Rust `x11rb` crate (no `libX11` involvement at any stage). `x11-dl` is **also acceptable** — it uses runtime `dlopen` and contributes no link-time C dep. Do **not** use `x11`, `xlib-sys`, or any other crate that resolves libX11 symbols at link time.
-- **Wayland**: use `wayland-client` / `wayland-rs` with the `dlopen` feature enabled (or an equivalent runtime-loading mode). The binary then opens `libwayland-client.so` lazily at runtime if Wayland is detected, but contains no link-time dependency on it.
+- **X11**: the pure-Rust `x11rb` crate. Never `x11-dl`, `x11`, `xlib-sys` or another crate that loads or links libX11.
+- **Wayland**: `wayland-client` with its default Rust backend; never the `client_system` or `dlopen` features.
 - **OpenGL / EGL / Vulkan**: when in scope, use Rust loaders that resolve symbols at runtime (e.g., `libloading`, or `glow` / `ash` configured for runtime loading) so the binary stays portable across hosts with different GPU stacks.
-- After every default release build, the static-linkage check (`ldd`, `llvm23-otool -L`, `llvm23-objdump -p`, PART 5 → "Release Artifacts") MUST confirm there is no link-time dependency on `libX11` / `libwayland-client` / `libGL` / `libEGL` / `libVulkan`. A separate GUI artifact may load declared platform libraries at runtime; its check still rejects undeclared or third-party dynamic dependencies. With `x11rb`, `libX11` will not appear in the runtime `dlopen` set either; with `x11-dl` it will appear only when an X11 session is actually used.
+- After every default release build, the static-linkage check (`ldd`, `llvm23-otool -L`, `llvm23-objdump -p`, PART 5 → "Release Artifacts") MUST confirm there is no link-time dependency on `libX11` / `libwayland-client` / `libGL` / `libEGL` / `libVulkan`. The built-in GUI loads none of them on Linux ("Built-in GUI"). A static binary loads none of them at run time either.
 
 ### CI/CD Workflow Pattern
 
@@ -1601,10 +1592,10 @@ All machine-dependent settings MUST be detected at runtime on the target machine
 - CLI override wins over env; env wins over config; config wins over defaults
 - Secrets must not be stored in world-readable files
 - **Unknown keys are removed:** a key neither this specification nor IDEA.md defines is deleted from the config file when it is loaded, with a `.bak` copy beside it, an atomic rewrite and kept comments
-- **Migration support, no migrations:** the application carries an ordered, empty list of migration steps, a runner that at startup applies the steps newer than its record, and a test that runs a fixture step; while the list is empty the runner does nothing and writes nothing. There is no legacy key name, renamed-file upgrade or schema conversion, and none is added until the user declares that migrations start at a named specification version.
+- **Migration support, no migrations:** the application carries an ordered, empty list of migration steps, a runner that at startup applies the steps newer than its record, and a test that runs a fixture step; while the list is empty the runner does nothing and writes nothing. After a step succeeds the runner writes that step's version as the record, so a completed step never runs again; a failed step leaves the record and runs again at the next start, so every step is safe to repeat. A test hands the runner its fixture step; the shipped list holds none. There is no legacy key name, renamed-file upgrade or schema conversion, and none is added until the user declares that migrations start at a named specification version.
 - **Actual migrations are removed:** a project that carries any deletes them (migration steps, files, tools and commands, data conversions, legacy key, path and format handling, schema rebuilds, and their tests and documentation); the list, the runner and its test stay; every schema is written in its final form
 - **Why a reset, and what the project does meanwhile.** The changes are too large to migrate, so existing installs are reset instead. While migrations are off the project removes every existing migration and the compatibility code around it, keeps the migration list and runner (rewritten clean, with no step), writes every schema, key and name in its final form, cleans up the code, renames and fixes what is wrong and fixes every bug it finds; nothing is written to keep an old form, name or file working.
-- **The record.** The application records the `%Y%m%d%H%M` of this specification's title line as `spec_version` in its config file (the build constant `{PROJECT_NAME}_SPEC_VERSION`; a test fails when it disagrees with the title line of `AI.md`). A first run is a start that finds neither a record nor anything the application stored before (a database, or a file in its data directory); a missing config file alone does not make it one. A first run writes the record whether or not the reset is on, as the later of the constant and a reached `reset_cutoff`, which counts only while `app_reset` is truthy, and never older than a `reset_floor`; an existing install gets it written only by a reset.
+- **The record.** The application records the `%Y%m%d%H%M` of this specification's title line as `spec_version` in its config file (the build constant `{PROJECT_NAME}_SPEC_VERSION`; a test fails when it disagrees with the title line of `AI.md`). A first run is a start that finds neither a record nor anything the application stored before (a database, or a file in its data directory); a missing config file alone does not make it one. A first run writes the record whether or not the reset is on, as the later of the constant and a reached `reset_cutoff`, which counts only while `app_reset` is truthy, and never older than a `reset_floor`; an existing install gets it written only by a reset or the migration runner.
 - **The reset cutoff** is `202612311211`. It moves only when a change to this specification alters a setting or a database schema, and it is never later than the timestamp of the title line; a project's `reset_cutoff` may be later. The cutoff in force is the later of the two that has been reached.
 - **Reset is step 0 of startup, then startup runs as normal.** It exists only when `SPEC.md` sets `app_reset` or a `reset_floor` (below). It runs when the application starts to do its work, never for `--help`, `--version` or shell completions, before anything creates or changes state, in exactly this order:
   1. **Paths and instances.** Resolve every app directory. When another instance of this application is running, nothing is touched.
@@ -3302,7 +3293,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] Runtime mode auto-detect follows GUI → TUI → CLI priority among the surfaces declared in IDEA.md
 - [ ] If GUI is declared, it is not auto-selected in SSH/MOSH/remote-shell contexts
 - [ ] If GUI is in scope, both X11 and Wayland backends are supported and runtime-selected
-- [ ] Display I/O has no **link-time** C dependency: X11 via `x11rb` (pure Rust) or `x11-dl` (dlopen); Wayland via `wayland-client` / `wayland-rs` with the `dlopen` feature
+- [ ] Display I/O loads no C library: X11 via `x11rb`, Wayland via `wayland-client` without `client_system`
 - [ ] If TUI is declared, it is avoided for `TERM=dumb`, non-TTY, and plain-output contexts
 - [ ] If CLI is declared, it works for non-interactive/scripted use
 - [ ] If CLI is declared, `--shell completions` and `--shell init` work in every supported shell, and completion works in any position and order
@@ -3375,8 +3366,8 @@ rerun the lint gate until it passes.
 - [ ] Official site comes from `site.txt` when present
 - [ ] Release notes match actual changes
 - [ ] Aggregate `sha256.txt` and `sha512.txt` manifests are published as release assets, covering every other artifact and excluding both manifests from their lists
-- [ ] Each default release artifact is a single statically linked binary with no companion `.so` / `.dylib` / `.dll` / asset bundle; GUI artifacts follow "GUI Build Separation"
-- [ ] Static-linkage check (`ldd` / `llvm23-otool -L` / `llvm23-objdump -p`) was run and recorded for every default artifact; any GUI artifact has its separate platform-runtime check
+- [ ] Each default release artifact is a single statically linked binary with no companion `.so` / `.dylib` / `.dll` / asset bundle
+- [ ] Static-linkage check (`ldd` / `llvm23-otool -L` / `llvm23-objdump -p`) was run and recorded for every default artifact
 - [ ] `LICENSE.md` regenerated and committed if `Cargo.lock` changed; CI license-drift check is green
 - [ ] Release materials accurately identify the project license and separately licensed components; required copyleft, source, relinking, replacement, and notice obligations are met
 - [ ] Artifact filenames follow `{project_name}-{platform}-{arch}{.ext}` with `-musl`/vendor/ABI tokens stripped
@@ -3405,7 +3396,7 @@ A compliant Rust project following this specification:
 - preserves the governance/documentation discipline of this specification
 - models a single-binary, fully self-contained Rust application built around GUI / TUI / CLI surfaces (plus the conditional RFC protocol daemon mode of PART 14 and the conditional local client/server IPC mode of PART 2)
 - ships exclusively Rust source code (small Docker shell helpers excepted)
-- produces one default statically linked binary per target with all assets embedded, plus the separate GUI artifact when IDEA.md declares a GUI
+- produces one default statically linked binary per target with all assets embedded
 - runs end-to-end from the binary alone on an air-gapped machine
 - supports both X11 and Wayland on Linux/BSD when GUI is in scope
 - builds, tests, and runs only inside the project's Docker image — never on the host
