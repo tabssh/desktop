@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311337
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311352
 
 **Name**: {project_name}
 
@@ -1392,6 +1392,8 @@ Embed at build time when practical:
 # Captured ONCE per build; every other time value derives from this
 BUILD_EPOCH="$(date -u +%s)"
 ```
+
+**Seven targets (`build`, `test`, `lint`, `release`, `docker`, `clean`, `help`). DO NOT ADD MORE.**
 
 **Makefile pattern for build metadata and the Docker build macro** (the derived `BUILD_DATE` line sits immediately after the capture):
 
