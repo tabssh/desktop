@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612310719
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612310727
 
 **Name**: {project_name}
 
@@ -1590,8 +1590,10 @@ All machine-dependent settings MUST be detected at runtime on the target machine
 - CLI override wins over env; env wins over config; config wins over defaults
 - Secrets must not be stored in world-readable files
 - **Unknown keys are removed:** a key neither this specification nor IDEA.md defines is deleted from the config file when it is loaded, with a `.bak` copy beside it, an atomic rewrite and kept comments
-- **No migrations:** there is no legacy key name, renamed-file upgrade or schema conversion, and none is added until the user declares that migrations start at a named specification version. The application records the `%Y%m%d%H%M` of this specification's title line as `template_version` in its config file; step 0 of startup sets `app_reset` when the recorded value is missing or older than the reset cutoff `202612301451`, and then empties the application\'s config, data and cache directories (never following a symbolic link; logs and backups are kept) with one WARN naming both versions, after which startup runs as an ordinary first run
+- **No migrations:** there is no legacy key name, renamed-file upgrade or schema conversion, and none is added until the user declares that migrations start at a named specification version. The application records the `%Y%m%d%H%M` of this specification's title line as `template_version` in its config file; step 0 of startup sets `app_reset` when the recorded value is missing or older than the reset cutoff `202612301451`, and then deletes everything in the application's config, data, cache, log and backup directories except, when they exist, its `ssl/`, `tor/` and `i2p/` directories and the audit log (never following a symbolic link) with one WARN naming both versions, after which startup runs as an ordinary first run
 - **Existing migrations are removed:** a project that carries migration code deletes all of it (migration files, tools and commands, data conversions, legacy key, path and format handling, schema rebuilds, and their tests and documentation); every schema is written in its final form
+- **The reset is destructive and asks for no confirmation.** It overrides the confirmation rules for destructive actions. The project's README and documentation say so plainly: what is deleted, what is kept, and that there is no backup to restore afterwards.
+- This reset exists only while migrations are off. When the user reinstates migrations, step 0 is removed.
 - **A newer reset cutoff also regenerates the project's Markdown.** The AI reads and does everything in PARTS 0–4 again: every Markdown file this specification has the project generate (loaders, `.claude/rules/`, README, license notices) is regenerated from the current `AI.md`, and generated rules and files it no longer defines are removed; a hand-written document is brought up to date, not deleted. `AI.md` is never changed by this. `IDEA.md` is not regenerated but is updated wherever it relies on a rule, key, name or feature of an older `AI.md`, without changing the product it describes. `SPEC.md` is checked against the current `AI.md`: an entry that is now covered or contradicted is removed or corrected. `TODO.AI.md` keeps only items that still apply. The regenerated `CLAUDE.md` records the cutoff, so this happens once per cutoff.
 
 ## Logging & Log Rotation
