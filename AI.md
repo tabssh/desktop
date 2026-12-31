@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311323
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311337
 
 **Name**: {project_name}
 
@@ -1161,7 +1161,7 @@ docker/
 - `cbindgen` — C header generation from Rust
 - `mdbook`, `mdbook-toc`, `cargo-public-api`, `cargo-spellcheck` — documentation
 - `typos-cli`, `taplo-cli`, `dprint`, `cargo-sort` — code quality
-- `sqlx-cli`, `sea-orm-cli` — database tooling
+- `sqlx-cli`, `sea-orm-cli` — database tooling (never their migration commands, "No Migrations")
 - `tokei` — code statistics
 - `cargo-geiger` — unsafe code audit
 - `cargo-chef` — layer caching for Docker builds
@@ -1456,14 +1456,20 @@ TARGETS          ?= x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-
 REGISTRY         ?= ghcr.io/$(shell printf '%s' '$(PROJECT_ORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 .DEFAULT_GOAL := help
-.PHONY: build release docker test clean help
+.PHONY: build release docker test lint clean help
 
 build:
 	@mkdir -p $(BINDIR) $(CARGO_CACHE) $(CARGO_TARGET)
 	$(CARGO_DOCKER) sh -c "{ [ \$$(du -sm target | cut -f1) -lt $(CARGO_TARGET_MAX_MB) ] || find target -mindepth 1 -delete; } && cargo build --target $(TARGET)"
 	@cp $(CARGO_TARGET)/$(TARGET)/debug/$(PROJECT_NAME) $(BINDIR)/$(PROJECT_NAME)
 
-test:
+# =============================================================================
+# LINT - Static analysis and format checks in Docker, no tests
+# =============================================================================
+lint:
+	@$(CARGO_DOCKER) sh -c 'cargo fmt --check && cargo clippy -- -D warnings && if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi'
+
+test: lint
 	@$(CARGO_DOCKER) sh -c " \
 		mkdir -p \"$(PROJECT_TMP_DIR)/runs\" && \
 		COVDIR=\$$(mktemp -d \"$(PROJECT_TMP_DIR)/runs/run-XXXXXX\") && \
@@ -1514,6 +1520,7 @@ help:
 	@echo "Targets:"
 	@echo "  build    Debug binary to $(BINDIR)/"
 	@echo "  test     Unit tests with coverage"
+	@echo "  lint     Static analysis and format checks, no tests"
 	@echo "  release  Production binaries for all platforms and checksums to $(RELDIR)/"
 	@echo "  docker   Container image for the local platform (no push)"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"
@@ -3266,7 +3273,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] `Cargo.toml` release profile uses `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `strip = true`, `panic = "abort"`
 - [ ] Repo has `assets/` (build-time source) and a Rust embedding module (`include_bytes!` / `rust-embed`) wiring it into the binary
 - [ ] No source files in any language other than Rust contribute to the binary (small Docker shell helpers excepted)
-- [ ] `Makefile` exists with exactly the targets `build`, `release`, `docker`, `test`, `clean`, `help`
+- [ ] `Makefile` exists with exactly the targets `build`, `release`, `docker`, `test`, `lint`, `clean`, `help`
 - [ ] `deny.toml` exists at project root with the spec's default allowlist / denylist (PART 11 → "License Compliance")
 - [ ] `about.toml` and `about.hbs` exist at project root and `cargo-about` produces the third-party attribution section
 - [ ] `cargo-deny`, `cargo-about`, and `cargo-cyclonedx` are pre-installed in the Docker image
