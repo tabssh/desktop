@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311410
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311429
 
 **Name**: {project_name}
 
@@ -1161,7 +1161,7 @@ docker/
 - `cbindgen` — C header generation from Rust
 - `mdbook`, `mdbook-toc`, `cargo-public-api`, `cargo-spellcheck` — documentation
 - `typos-cli`, `taplo-cli`, `dprint`, `cargo-sort` — code quality
-- `sqlx-cli`, `sea-orm-cli` — database tooling (never their migration commands, "No Migrations")
+- `sqlx-cli`, `sea-orm-cli` — database tooling (no migration is written while migrations are off, "No Migrations")
 - `tokei` — code statistics
 - `cargo-geiger` — unsafe code audit
 - `cargo-chef` — layer caching for Docker builds
@@ -1601,8 +1601,8 @@ All machine-dependent settings MUST be detected at runtime on the target machine
 - CLI override wins over env; env wins over config; config wins over defaults
 - Secrets must not be stored in world-readable files
 - **Unknown keys are removed:** a key neither this specification nor IDEA.md defines is deleted from the config file when it is loaded, with a `.bak` copy beside it, an atomic rewrite and kept comments
-- **No migrations:** there is no legacy key name, renamed-file upgrade or schema conversion, and none is added until the user declares that migrations start at a named specification version. The application records the `%Y%m%d%H%M` of this specification's title line as `spec_version` in its config file (the build constant `{PROJECT_NAME}_SPEC_VERSION`; a first run writes it whether or not the reset is on, as the later of it and a reached `reset_cutoff`, which counts only while `app_reset` is truthy, and an existing install gets it written only by a reset); only when `SPEC.md` sets `app_reset` (below) does step 0 of startup act, and then only when the recorded value is missing or older than the cutoff in force (the reset cutoff `202612311211`, or a later `reset_cutoff` of `SPEC.md`): it deletes everything in the application's config, data, cache, log and backup directories except, when they exist, its `ssl/`, `tor/` and `i2p/` directories and the audit log (never following a symbolic link), and never outside the directories the application owns: a configured path elsewhere is left untouched and named in one WARN); the audit log and backup directories count only where the application has them, and an updater's copy of the previous binary beside the installed one is not install data and stays with one WARN naming both versions, after which startup runs as an ordinary first run
-- **Existing migrations are removed:** a project that carries migration code deletes all of it (migration files, tools and commands, data conversions, legacy key, path and format handling, schema rebuilds, and their tests and documentation); every schema is written in its final form
+- **Migration support, no migrations:** the application carries an ordered, empty list of migration steps, a runner that at startup applies the steps newer than its record, and a test that runs a fixture step; while the list is empty the runner does nothing and writes nothing. There is no legacy key name, renamed-file upgrade or schema conversion, and none is added until the user declares that migrations start at a named specification version. The application records the `%Y%m%d%H%M` of this specification's title line as `spec_version` in its config file (the build constant `{PROJECT_NAME}_SPEC_VERSION`; a first run writes it whether or not the reset is on, as the later of it and a reached `reset_cutoff`, which counts only while `app_reset` is truthy, and an existing install gets it written only by a reset, a first run being a start that finds neither a record nor anything the application stored before, so a missing config file alone does not make it one); only when `SPEC.md` sets `app_reset` (below) does step 0 of startup act, and then only when the recorded value is missing or older than the cutoff in force (the reset cutoff `202612311211`, or a later `reset_cutoff` of `SPEC.md`): it deletes everything in the application's config, data, cache, log and backup directories except, when they exist, its `ssl/`, `tor/` and `i2p/` directories and the audit log (never following a symbolic link), and never outside the directories the application owns: a configured path elsewhere is left untouched and named in one WARN); the audit log and backup directories count only where the application has them, and an updater's copy of the previous binary beside the installed one is not install data and stays with one WARN naming both versions, after which startup runs as an ordinary first run
+- **Actual migrations are removed:** a project that carries any deletes them (migration steps, files, tools and commands, data conversions, legacy key, path and format handling, schema rebuilds, and their tests and documentation); the list, the runner and its test stay; every schema is written in its final form
 - **The reset is destructive and asks for no confirmation.** When `SPEC.md` turns it on, it overrides the confirmation rules for destructive actions. The project's README and documentation say so plainly: what is deleted, what is kept, and that there is no backup to restore afterwards.
 - **The reset is off unless `SPEC.md` turns it on (NON-NEGOTIABLE).** These rules delete data, so they apply to a project only when its `SPEC.md` holds this override, and never otherwise:
 
@@ -3350,7 +3350,7 @@ rerun the lint gate until it passes.
 
 ## No Migrations and Reset Checklist
 
-- [ ] No migration code exists: no migration files, tools, conversions, backfills or legacy key handling ("No Migrations")
+- [ ] The migration list and its runner exist, with a fixture test, and the list is empty: no migration step, conversion, backfill or legacy key handling ("No Migrations")
 - [ ] Every table is written in its final form; no `ADD COLUMN` older than the reset cutoff
 - [ ] The version is recorded at first run as `spec_version`
 - [ ] The reset exists only when `SPEC.md` sets `app_reset` truthy; `AppReset` and `AppResetCutoff` are build-time constants and a test fails when they disagree with `SPEC.md`
