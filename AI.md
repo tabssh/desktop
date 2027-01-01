@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202612311544
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202701010029
 
 **Name**: {project_name}
 
@@ -208,7 +208,7 @@ This specification defines **one Rust application** with shared core logic and u
 - TUI (fallback for interactive terminals)
 - CLI (fallback for non-interactive/plain execution)
 
-The primary application program uses one shared core and runs as one process per invocation. Its default static binary contains the declared CLI/TUI surfaces. When IDEA.md declares GUI, a GUI-enabled build of the same application provides GUI/TUI/CLI; this is an artifact of the same product, not a separate client/server product. A declared `{project_name}-agent` is a separate optional process. The app may make outbound network calls to remote services it consumes. It opens no network listener unless IDEA.md declares the conditional RFC protocol server daemon; that daemon is an inbound service governed by PART 14. A local client/server split is IPC governed by PART 2, not a network daemon.
+The primary application program uses one shared core and runs as one process per invocation. Its one static binary contains the declared surfaces; when IDEA.md declares GUI, the GUI is built into that same binary ("Built-in GUI"), with no second build or artifact. A declared `{project_name}-agent` is a separate optional process. The app may make outbound network calls to remote services it consumes. It opens no network listener unless IDEA.md declares the conditional RFC protocol server daemon; that daemon is an inbound service governed by PART 14. A local client/server split is IPC governed by PART 2, not a network daemon.
 
 ## ⚠️ CRITICAL: No Host Toolchain or Binary Execution
 
@@ -630,14 +630,14 @@ Choose GUI when **all** are true:
 - explicit headless environment from config or flag
 
 **Treat these as positive GUI/display signals (platform-appropriate):**
-- `WAYLAND_DISPLAY` — Wayland session (MUST be supported by the app on Linux/BSD)
-- `DISPLAY` — X11 / XWayland session (MUST be supported by the app on Linux/BSD)
+- `WAYLAND_DISPLAY` — Wayland session (MUST be supported by the app on Linux; a BSD GUI is not supported yet)
+- `DISPLAY` — X11 / XWayland session (MUST be supported by the app on Linux; a BSD GUI is not supported yet)
 - a local Windows desktop session
 - a local macOS Aqua/session launch
 
-**Backend selection on Linux/BSD when both signals are present:**
+**Backend selection on Linux when both signals are present:**
 - Prefer Wayland when `WAYLAND_DISPLAY` is set; if connecting to that Wayland socket fails at runtime, fall back to X11 instead of erroring out
-- Fall back to X11 (`DISPLAY`) when `WAYLAND_DISPLAY` is unset or the user/config explicitly requests X11
+- Fall back to X11 (`DISPLAY`) when `WAYLAND_DISPLAY` is unset
 - Both backends MUST be exercised in tests (PART 0 → "X11 AND Wayland Are Both Required")
 
 ### TUI
@@ -1601,7 +1601,7 @@ All machine-dependent settings MUST be detected at runtime on the target machine
   1. **Paths and instances.** Resolve every app directory. When another instance of this application is running, nothing is touched.
   2. **Read the record, read-only.** The install is **stale** when it is not a first run and its record is missing or older than the cutoff in force. When it is not stale, startup goes on.
   3. **Database**, when the application has one: drop every table the application owns, dependent tables first. A remote database itself, and tables that are not the application's, stay. When a configured database cannot be reached, delete nothing, report it and go on; the next start tries again.
-  4. **Wipe the application's own data.** Delete everything in its config, data, cache, log and backup directories (those it has) and its entries in the OS credential store, the config file excepted. **Kept, when they exist:** the `ssl/`, `tor/` and `i2p/` directories and an audit log kept as files. A symbolic link is removed and never followed. Nothing outside the directories the application owns is touched: a configured path elsewhere, and every file the user chose, stays and is named in one WARN. An updater's copy of the previous binary beside the installed one is not install data and stays, with one WARN naming both versions.
+  4. **Wipe the application's own data.** Delete everything in its config, data, cache, log and backup directories (those it has) and its entries in the OS credential store, the config file excepted. **Kept, when they exist:** the `ssl/`, `tor/` and `i2p/` directories and an audit log kept as files. A symbolic link is removed and never followed. Nothing outside the directories the application owns is touched: a configured path elsewhere, and every file the user chose, stays and is named in one WARN. The one write outside them is the record in a config file (step 5). An updater's copy of the previous binary beside the installed one is not install data and stays, with one WARN naming both versions.
   5. **Delete the config file last,** so that an interrupted wipe runs again, then write the new config with the record. A config file outside the directories the application owns is never deleted: its contents stay and only the record in it is written.
   6. **Continue as normal.** Log one WARN naming the recorded and required versions; everything after is an ordinary first run.
 - An install at or after the cutoff is never reset.
@@ -3398,7 +3398,7 @@ A compliant Rust project following this specification:
 - ships exclusively Rust source code (small Docker shell helpers excepted)
 - produces one default statically linked binary per target with all assets embedded
 - runs end-to-end from the binary alone on an air-gapped machine
-- supports both X11 and Wayland on Linux/BSD when GUI is in scope
+- supports both X11 and Wayland on Linux when GUI is in scope (a BSD GUI is not supported yet)
 - builds, tests, and runs only inside the project's Docker image — never on the host
 - auto-selects GUI, then TUI, then CLI using environment-aware detection
 - uses optional explicit privilege escalation only when requested
@@ -3560,7 +3560,7 @@ maintainer_email: jane@example.com
 - Title can be empty; body cannot
 
 **Platform constraints:**
-- GUI requires X11 or Wayland on Linux/BSD (PART 0 → "X11 AND Wayland Are Both Required")
+- GUI requires X11 or Wayland on Linux (PART 0 → "X11 AND Wayland Are Both Required"); a BSD GUI is not supported yet
 - No internet access required; works fully offline (PART 0 → "Self-Contained Assets")
 
 **Trust boundaries & abuse cases:**
