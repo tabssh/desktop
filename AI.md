@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202701010029
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202701010129
 
 **Name**: {project_name}
 
@@ -72,7 +72,7 @@ security assumptions, and any exceptions.)
 
 **Rules for `## Business logic`:**
 - It MUST define the actual product scope for THIS project - not generic boilerplate
-- It MUST state which app surfaces exist: GUI, TUI, CLI, or a subset — and whether the project is an RFC protocol daemon (PART 14) or a local client/server (IPC) split (PART 2 → "Local Client/Server (IPC) Mode")
+- It MUST state which app surfaces exist: GUI, TUI, CLI, or a subset — and whether the project is an RFC protocol daemon (PART 14) or a local client/server (IPC) split (PART 2 → "Local Client/Server (IPC) Mode"), and its instance model (PART 2 → "Instance Models")
 - It MUST define user flows, stored data, trust boundaries, abuse cases, and platform constraints
 - If a security-sensitive choice is intentionally allowed, the reason MUST be documented there
 - `### Terminology` is REQUIRED when the project has words of its own, or gives a common word a narrower meaning; otherwise it is omitted. It is a table: `Term`, `Meaning` (one sentence), `Not` (words never used for it). One concept has one term, used exactly in code, commands, config keys, English UI text and docs. It never changes what a term of AI.md means and never renames what AI.md names; a project that shows users another word for one of those declares that label here.
@@ -459,6 +459,20 @@ The application may make outbound network calls to consume remote services it de
 **Network listening sockets (TCP/UDP) are allowed only in daemon mode** — a project that accepts inbound network connections MUST satisfy PART 14; otherwise the application opens no network listening sockets. Unix domain sockets and named pipes are local IPC, not network listening — they are governed by "Local Client/Server (IPC) Mode" below, not by PART 14.
 
 **Distribution model:** one default statically linked binary per supported target; a declared GUI is built into it (PART 5 → "Built-in GUI"). Everything the default artifact needs at runtime — UI assets, fonts, icons, default config, schemas, templates, locales — is embedded inside that binary. See PART 0 → "Single Static Binary" and "Self-Contained Assets."
+
+## Instance Models
+
+Every application is one of the models below. IDEA.md `## Business logic` states which; when it says nothing, each launch is an independent process.
+
+| Model | Example apps | A second launch |
+|-------|--------------|-----------------|
+| **Single instance** | media player, mail client, password manager, chat client, sync or tray utility | hands its files, URLs or an "activate" request to the running one and exits `0` |
+| **Many independent instances** (default) | terminal emulator, text editor, calculator, image viewer | runs as a process of its own |
+| **Many instances, one server each** | terminal multiplexer (named servers), browser (one per profile: many windows each, profiles side by side) | joins the named server or profile, and starts it when it is not running |
+
+- **Single instance:** the first process of a user listens on `$XDG_RUNTIME_DIR/{project_name}/{project_name}.sock` (the socket placement, permission and peer-check rules of "Local Client/Server (IPC) Mode" below; a per-user named pipe on Windows). A later launch that connects sends its request and exits; a socket nothing answers is stale, so it is removed and the new process takes over. This alone is not a client/server split. `--help`, `--version` and shell completions never look for a running instance.
+- **Many independent instances:** nothing limits the count. The instances share the config and state directories, so every write there is atomic (temp file + rename) and a read-modify-write holds a file lock.
+- **Many instances, one server each:** this is "Local Client/Server (IPC) Mode" below, with its main socket and named servers. State that belongs to one server or profile lives in its own directory.
 
 ## Local Client/Server (IPC) Mode
 
@@ -3311,6 +3325,7 @@ Drift between `Cargo.lock` and the generated section of `LICENSE.md` is a CI fai
 - [ ] Docs and examples use Cargo/Rust terminology — wrapped in Docker invocations
 - [ ] No build/test/run instructions tell the user to invoke cargo on the host
 - [ ] If IDEA.md declares an RFC protocol daemon: the PART 14 daemon checklist passes
+- [ ] The instance model of "Instance Models" is implemented: a single-instance app hands a second launch to the running one; many-instance apps write shared state atomically
 - [ ] If IDEA.md declares a local client/server (IPC) split: sockets live in `$XDG_RUNTIME_DIR/{project_name}/` with `0700`/`0600` modes, the main-socket registry model is implemented, and no TCP listener exists (PART 2 → "Local Client/Server (IPC) Mode")
 - [ ] Keep project work inside `{project_dir}`; paths outside it are not governed by this template, and must not be inspected or changed as a workaround
 - [ ] Research uncertain or changing facts using current authoritative documentation, standards/RFCs, release notes, security advisories/CVEs, or other relevant sources before deciding
