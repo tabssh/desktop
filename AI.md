@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202701021620
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202701021824
 
 **Name**: {project_name}
 
@@ -843,7 +843,7 @@ In code: `std::fs::metadata` with `is_dir()`, `is_file()` or `file_type()`, whic
 
 **A file where a directory belongs.** It is deleted and the directory created, and only when every one of these is true:
 
-- the path is, or is inside, the app's own directory tree (`.../{internal_org}/{internal_name}` and everything below it, or `/config/{project_name}` and `/data/{project_name}` in a container). Where it is does the deciding, not how it was named: a flag, variable or setting that points elsewhere never makes a file there deletable
+- the path is, or is inside, the app's own directory tree (`.../{internal_org}/{internal_name}` and everything below it, or `/config/{internal_name}` and `/data/{internal_name}` in a container). Where it is does the deciding, not how it was named: a flag, variable or setting that points elsewhere never makes a file there deletable
 - what is there is a regular file: not a link, not a socket, pipe or device
 - the deletion is logged as a warning naming the path
 
@@ -1291,7 +1291,7 @@ jobs:
         run: |
           # Captured ONCE per job - every other time value derives from this
           BUILD_EPOCH=$(date -u +%s)
-          echo "BUILD_EPOCH=$BUILD_EPOCH" >> $GITHUB_ENV
+          echo "BUILD_EPOCH=$BUILD_EPOCH" >> "$GITHUB_ENV"
       - run: cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl
         env:
           BUILD_EPOCH: ${{ env.BUILD_EPOCH }}
@@ -1618,7 +1618,7 @@ All machine-dependent settings MUST be detected at runtime on the target machine
   1. **Paths and instances.** Resolve every app directory. Every instance holds a shared advisory lock on `{config_dir}/instance.lock` (the file and its directory are created when missing) from here until it exits, whether or not its build can reset. A start with a stale record takes that lock exclusive before it changes anything; when it cannot, another instance is running and nothing is touched.
   2. **Read the record, read-only.** The install is **stale** when it is not a first run and its record is missing or older than the cutoff in force. When it is not stale, startup goes on.
   3. **Database**, when the application has one: drop every table the application owns, dependent tables first. A remote database itself, and tables that are not the application's, stay. When a configured database cannot be reached, delete nothing, report it and go on; the next start tries again.
-  4. **Wipe the application's own data.** Delete everything in its config, data, cache, log and backup directories (those it has) and its entries in the OS credential store, the config file and `instance.lock` excepted. **Kept, when they exist:** the `ssl/`, `tor/` and `i2p/` directories and an audit log kept as files. A symbolic link is removed and never followed. Nothing outside the directories the application owns is touched: a configured path elsewhere, and every file the user chose, stays and is named in one WARN. The one write outside them is the record in a config file (step 5). An updater's copy of the previous binary beside the installed one is not install data and stays, with one WARN naming both versions.
+  4. **Wipe the application's own data.** Delete everything in its config, data, cache, log and backup directories (those it has) and any entries it keeps in the OS credential store (found by the `{internal_name}` name they are stored under), the config file and `instance.lock` excepted. **Kept, when they exist:** the `ssl/`, `tor/` and `i2p/` directories and an audit log kept as files. A symbolic link is removed and never followed. Nothing outside the directories the application owns is touched: a configured path elsewhere, and every file the user chose, stays and is named in one WARN. The one write outside them is the record in a config file (step 5). An updater's copy of the previous binary beside the installed one is not install data and stays, with one WARN naming both versions.
   5. **Delete the config file last,** so that an interrupted wipe runs again, then write the new config with the record. A config file outside the directories the application owns is never deleted: its contents stay and only the record in it is written.
   6. **Continue as normal.** Log one WARN naming the recorded and required versions; everything after is an ordinary first run.
 - An install at or after the cutoff is never reset.
@@ -3079,7 +3079,7 @@ Never use a GitHub Actions badge for a GitLab or Gitea project — the CI badge 
 2. **Third-party dependency attributions** — for every direct and transitive crate in `Cargo.lock` whose license requires attribution (MIT, BSD-2/3-Clause, Apache-2.0, ISC, MPL-2.0, Zlib, BSL-1.0, LGPL, GPL, Unicode-DFS-2016, etc. — i.e., everything except true public domain). Public-domain / CC0-1.0 crates SHOULD still be listed for transparency
 3. **Verbatim NOTICE / COPYING / LICENSE preservation** — preserve upstream notice files verbatim whenever the upstream license requires it. Two common triggers: (a) crates that vendor C code (e.g., `aws-lc-rs`, `rusqlite` with `bundled`) — preserve the upstream C project's NOTICE / COPYING / LICENSE alongside the crate's own license; (b) Apache-2.0 dependencies that ship a NOTICE file — preserve verbatim
 4. **Embedded asset notices** — fonts, icons, theme data, sample data, locale catalogs etc. that are embedded in the binary; each shipped asset's license/attribution as required by its source
-5. **Generation banner** — a header comment recording which tool generated the third-party section and from which `Cargo.lock` revision, so reviewers can tell at a glance whether the file is current
+5. **Generation banner** — a header comment naming the tool that generated the third-party section and the lock file (`Cargo.lock`) it was generated from, with no hash or date (the drift check regenerates the region and compares it)
 
 **Rule:** `LICENSE.md` is generated, not hand-written, for the third-party section (see "License Compliance" below). The source and binary license parts and the upstream NOTICE preservation pieces are hand-written and MUST be merged with the generated section, not overwritten by it.
 
@@ -3270,7 +3270,7 @@ The `license` field uses an SPDX expression. Do not set `license-file`; `LICENSE
 <!-- GENERATED: third-party crate attributions -->
 <!-- Generated by cargo-about from Cargo.lock — do not edit by hand -->
 
-# Third-Party Crate Attributions
+## Third-Party Crate Attributions
 
 (cargo-about output here)
 ```
