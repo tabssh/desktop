@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202701021853
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202701021952
 
 **Name**: {project_name}
 
@@ -345,7 +345,7 @@ The single binary contains **everything the app needs to function**. The user is
 | **PROMPT.md** | Prompt/instructions (human-owned) | AI reads and follows it; never rewrite or delete |
 | **README.md** | User-facing install/usage docs | Usage changes |
 | **LICENSE.md** | Project + dependency licenses | Dependency set changes |
-| **release.txt** | Optional local-build version (Makefile only; empty or missing = devel rule) | Local-build version changes |
+| **release.txt** | Optional local-build version (Makefile only; empty or missing = untagged rule) | Local-build version changes |
 | **site.txt** | Optional official site/homepage URL | Official site changes |
 | **deny.toml** | `cargo-deny` license / advisory / bans / sources policy (PART 11 → "License Compliance") | Policy or allow/deny set changes |
 | **about.toml** | `cargo-about` configuration (allowlist of accepted licenses for attribution generation) | Accepted-licenses set changes |
@@ -1372,10 +1372,10 @@ docker run --rm \
 ## `release.txt` (Local-Build Version, Optional)
 
 - `release.txt` is a single-line version for local Makefile builds when present and non-empty
-- It overrides the devel rule for local builds and should stay in sync with package metadata
+- It overrides the untagged rule for local builds and should stay in sync with package metadata
 - Use semantic versions unless the project intentionally uses another documented scheme
 - Only the Makefile reads it, for local builds; CI/CD workflows derive VERSION from the pushed tag (a leading `v` or `V` stripped) and never read it
-- If missing or empty, the Makefile uses the devel rule (short commit id; build time outside git)
+- If missing or empty, the Makefile uses the untagged rule (short commit id; build time outside git)
 
 ## `site.txt` (Optional Official Site)
 
@@ -1425,7 +1425,7 @@ BINDIR      = $(PROJECT_TMP_DIR)/rust/bin
 RELDIR      = $(PROJECT_TMP_DIR)/rust/release
 TARGET      ?= x86_64-unknown-linux-musl
 
-# Local builds only: VERSION env (user override, AI never sets it) > non-empty release.txt > devel rule (short commit id, build time %Y%m%d%H%M outside git)
+# Local builds only: VERSION env (user override, AI never sets it) > non-empty release.txt > untagged rule (short commit id, build time %Y%m%d%H%M outside git)
 VERSION     ?= $(shell v=; [ -r release.txt ] && v=$$(tr -d '[:space:]' < release.txt); if [ -n "$$v" ]; then echo "$$v"; else git rev-parse --short=7 HEAD 2>/dev/null || date -u +%Y%m%d%H%M; fi)
 # Evaluated once, so every target of one run builds the same version
 VERSION := $(VERSION)
@@ -2251,7 +2251,7 @@ No hidden telemetry. Any analytics, crash reporting, or update pings must be doc
 | Pinned actions | Third-party actions pinned to full commit SHAs; verify runtime and maintenance status on every SHA update |
 | No unsafe fork secrets | Fork PRs do not receive secrets or publish permissions |
 | Secret scanning | truffleHog on push, PR and weekly: `verified` and `unknown` block range scans, `verified` blocks full-history scans; exclusions only in `.github/trufflehog-exclude.txt`; doc examples use `{user}:{password}` placeholders (see Secret Scan Job) |
-| Version precedence | CI release = pushed tag with a leading `v` or `V` stripped; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > devel rule (short commit id; outside git the UTC build time `%Y%m%d%H%M`) |
+| Version precedence | CI release = pushed tag with a leading `v` or `V` stripped; CI never reads `release.txt`; local Makefile builds = `VERSION` env (user override, AI never sets it) > non-empty `release.txt` > untagged rule (short commit id; outside git the UTC build time `%Y%m%d%H%M`) |
 | **Generated text is fully expanded** | Release notes, release names and descriptions, asset names and links, labels and any other text a workflow generates MUST contain real values, never a literal `${VAR}`, `${{ … }}` or a spec placeholder such as `{project_name}`. Shell: build a file with an unquoted heredoc or `printf` (a quoted heredoc is only for text that must stay literal). GitHub/Gitea/Forgejo YAML values use `${{ env.X }}`; shell `${X}` is not expanded there. GitLab keywords outside `script:` (`release:` name, description and assets, `artifacts:paths`) expand only `$VAR` / `${VAR}`, never `${VAR:0:7}` or `${VAR#v}`: compute the value in an upstream job and pass it with a dotenv report. Jenkins: Groovy `"…"` strings interpolate, `'…'` strings do not. Any workflow that builds its own notes or description file runs the guard step below before publishing |
 | Site precedence | `site.txt` wins when present |
 | Verifiable outputs | Releases publish aggregate `sha256.txt` / `sha512.txt` checksum files and an SBOM (always); provenance/attestation when the platform supports it |
@@ -2344,40 +2344,44 @@ Every project ships workflow files for all five CI/CD providers. Same gates, dif
 
 **Workflow creation order — not all workflows carry the same risk:**
 1. **Security-only workflows** (secret scan, SHA/digest policy, dependency audit) — no build dependency; safe to add anytime
-2. **`ci.yml`, `release.yml`, `beta.yml`, `devel.yml` and `docker.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
+2. **`ci.yml`, `release.yml`, `beta.yml`, `alpha.yml`, `devel.yml`, `daily.yml` and `docker.yml`** — add **last**, only after all code is complete, `make test` passes, and the lint gate is clean; these trigger a full build on push and will fail immediately if the code is not ready
 
 Rust projects have no `build-toolchain.yml` by default — `casjaysdev/rust:latest` is maintained externally and needs no per-project rebuild workflow; the workflow exists only beside a justified `docker/Dockerfile.build`.
 
 | Provider | Workflow location | Syntax |
 |----------|------------------|--------|
-| GitHub | `.github/workflows/ci.yml` / `release.yml` / `beta.yml` / `devel.yml` / `docker.yml` | GitHub Actions |
+| GitHub | `.github/workflows/ci.yml` / `release.yml` / `beta.yml` / `alpha.yml` / `devel.yml` / `daily.yml` / `docker.yml` | GitHub Actions |
 | GitLab | `.gitlab-ci.yml` (stages: build, test, security, release) | GitLab CI |
-| Gitea | `.gitea/workflows/ci.yml` / `release.yml` / `beta.yml` / `devel.yml` / `docker.yml` | GitHub Actions (act runner) |
-| Forgejo | `.forgejo/workflows/ci.yml` / `release.yml` / `beta.yml` / `devel.yml` / `docker.yml` | GitHub Actions (act runner) |
+| Gitea | `.gitea/workflows/ci.yml` / `release.yml` / `beta.yml` / `alpha.yml` / `devel.yml` / `daily.yml` / `docker.yml` | GitHub Actions (act runner) |
+| Forgejo | `.forgejo/workflows/ci.yml` / `release.yml` / `beta.yml` / `alpha.yml` / `devel.yml` / `daily.yml` / `docker.yml` | GitHub Actions (act runner) |
 | Jenkins | `Jenkinsfile` (parallel stages: Build / Test / Security / Release) | Declarative Pipeline |
 
 **Workflow purposes:**
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ci.yml` | push + pull_request + weekly schedule (security jobs only on schedule) | `cargo fmt --check`, `cargo clippy`, `cargo test`, coverage gate, `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl`, truffleHog secret scan, workflow-policy SHA check, `cargo audit`, Trivy image scan |
+| `ci.yml` | push + pull_request + weekly schedule (security jobs only on schedule); called by every publishing workflow as its gate | `cargo fmt --check`, `cargo clippy`, `cargo test`, coverage gate, `cargo --config .cargo/release-paths.toml build --release --target x86_64-unknown-linux-musl`, truffleHog secret scan, workflow-policy SHA check, `cargo audit`, Trivy image scan |
 | `release.yml` | tag push (a stable tag, with or without a leading `v` or `V`) + `workflow_dispatch` | Build statically linked artifacts for the supported target matrix, sign, publish to the hosting provider's Releases API, and upload the SBOM and checksums |
 | `beta.yml` | push of a `*-beta` tag + `workflow_dispatch` | Build the same artifacts and publish them as a pre-release |
-| `devel.yml` | daily at 3am UTC + non-documentation push to `main` + `workflow_dispatch` | Build the same artifacts and replace the single `devel` release |
-| `docker.yml` | non-documentation push to `main`, version tags, `*-beta` tags + workflow_dispatch | Publish the multi-architecture container image ("Container Image Publishing") |
+| `alpha.yml` | push of an `*-alpha` tag + `workflow_dispatch` | Build the same artifacts and publish them as a pre-release |
+| `devel.yml` | push of a `*-devel` tag + `workflow_dispatch` | Build the same artifacts and publish them as a pre-release |
+| `daily.yml` | daily at 3am UTC + non-documentation push to `main` + `workflow_dispatch` | Build the same artifacts and replace the single `daily` release |
+| `docker.yml` | non-documentation push to `main`, version tags (stable, `*-beta`, `*-alpha`, `*-devel`) + workflow_dispatch | Publish the multi-architecture container image ("Container Image Publishing") |
 
-**Beta and devel releases** are built like a stable release (same targets, signing, checksums and SBOM):
+**Beta, alpha, devel and daily releases** are built like a stable release (same targets, signing, checksums and SBOM):
 
 | Release | Trigger | Version | Release name |
 |---------|---------|---------|--------------|
 | Stable | `MAJOR.MINOR.PATCH` tag, leading `v` or `V` optional | `1.2.3` | the tag as pushed, marked latest |
 | Beta | push of a `-beta` tag (`YYYYMMDDHHMMSS-beta` or `MAJOR.MINOR.PATCH-beta`) | the tag without the letter | the tag as pushed, marked pre-release |
-| Devel | daily at 3am UTC and code-changing pushes to `main` | short commit id, never a `v` | `devel`, one rolling release that each build replaces |
+| Alpha | push of an `-alpha` tag (`YYYYMMDDHHMMSS-alpha` or `MAJOR.MINOR.PATCH-alpha`) | the tag without the letter | the tag as pushed, marked pre-release |
+| Devel | push of a `-devel` tag (`YYYYMMDDHHMMSS-devel` or `MAJOR.MINOR.PATCH-devel`) | the tag without the letter | the tag as pushed, marked pre-release |
+| Daily | daily at 3am UTC and code-changing pushes to `main` | short commit id, never a `v` | `Daily Build {commit_id}` on the one rolling `daily` tag; each build replaces it |
 
 
 ### Release Publication, Credentials and Provenance
 
-Every stable, beta and devel release job publishes its binaries, release notes, aggregate checksums and SBOM to the hosting provider's release page. Jenkins publishes to that same provider release API; keeping artifacts only in Jenkins is not a release. The GitHub/Gitea/Forgejo workflow files use that provider's API endpoint, never a hard-coded GitHub endpoint for another host.
+Every stable, beta, alpha, devel and daily release job publishes its binaries, release notes, aggregate checksums and SBOM to the hosting provider's release page. Jenkins publishes to that same provider release API; keeping artifacts only in Jenkins is not a release. The GitHub/Gitea/Forgejo workflow files use that provider's API endpoint, never a hard-coded GitHub endpoint for another host.
 
 | Provider | Credential | Minimum permission |
 |----------|------------|--------------------|
@@ -2405,18 +2409,19 @@ In addition to the workflows, every repository ships:
 
 - `ci.yml`: `lint` and `test` run in parallel → `build` needs: lint and test; coverage collection and the 60% enforcement are steps of the `test` job, never a separate job; security jobs (`secret-scan`, `workflow-policy`, `vuln-scan`, `image-scan`) run in parallel with each other
 - `release.yml`: `build` → `release` (needs: build); release job always re-runs its own build inline
-- `beta.yml` and `devel.yml`: the same `build` → `release` order
+- `beta.yml`, `alpha.yml`, `devel.yml` and `daily.yml`: the same `build` → `release` order
+- No release or image is published when a check fails: every publishing workflow (`release`, `beta`, `alpha`, `devel`, `daily`, `docker`) runs tests, lint, the secret scan and the vulnerability check in the same run, and its publish job depends on them; a separate `ci.yml` run never counts. Cheap checks come before long builds
 - Cross-workflow ordering via branch protection; never `workflow_run`
 
 **GitLab CI**: security jobs run in the `security` stage (parallel by default). Release stage triggered by `$CI_COMMIT_TAG`.
 
-**Jenkins**: `Security` stage uses `parallel {}`. Beta (`-beta` tag) and devel (cron and `main`) releases have stages of their own. `Release` stage uses `when { tag pattern: '^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+$', comparator: 'REGEXP' }`.
+**Jenkins**: `Security` stage uses `parallel {}`. Beta, alpha and devel (their tags) and daily (cron and `main`) releases have stages of their own. `Release` stage uses `when { tag pattern: '^[vV]?[0-9]+\\.[0-9]+\\.[0-9]+$', comparator: 'REGEXP' }`.
 
 CI MUST fail on all providers when tests, coverage gates, secret scans, dependency checks, or release validation fail. Never accept a weaker gate on one provider than another.
 
 ### Container Image Publishing
 
-`make docker` builds the local platform only. CI publishes the multi-architecture image (`linux/amd64` and `linux/arm64`) built from `docker/Dockerfile`, on every provider the project ships workflows for. A push to `main` that changes more than documentation publishes `:{commit}`; a stable version tag adds `:{version}`, `:latest` and `:{YYMM}`; a `*-beta` tag adds `:beta`. When `docker/Dockerfile.dev` exists, a push to `main` also publishes `:devel` from it.
+`make docker` builds the local platform only. CI publishes the multi-architecture image (`linux/amd64` and `linux/arm64`) built from `docker/Dockerfile`, on every provider the project ships workflows for. A push to `main` that changes more than documentation publishes `:{commit}`; a stable version tag adds `:{version}`, `:latest` and `:{YYMM}`; a `*-beta`, `*-alpha` or `*-devel` tag adds `:{version}`, a `*-beta` tag also `:beta` and an `*-alpha` tag also `:alpha` (a `*-devel` tag never moves `:devel`). When `docker/Dockerfile.dev` exists, a push to `main` also publishes `:devel` from it.
 
 | Provider | File and job | Registry | Credential | Permission |
 |----------|--------------|----------|------------|------------|
@@ -2447,6 +2452,8 @@ on:
       - '[vV][0-9]*'
       - '[0-9]*'
       - '*-beta'
+      - '*-alpha'
+      - '*-devel'
   workflow_dispatch:
 
 concurrency:
@@ -2484,7 +2491,9 @@ jobs:
           VERSION="$COMMIT_ID"
           TAGS="$IMAGE:$COMMIT_ID"
           case "$GITHUB_REF" in
-            refs/tags/*-beta) VERSION="${GITHUB_REF#refs/tags/}"; VERSION="${VERSION#[vV]}"; TAGS="$TAGS,$IMAGE:beta" ;;
+            refs/tags/*-beta) VERSION="${GITHUB_REF#refs/tags/}"; VERSION="${VERSION#[vV]}"; TAGS="$TAGS,$IMAGE:$VERSION,$IMAGE:beta" ;;
+            refs/tags/*-alpha) VERSION="${GITHUB_REF#refs/tags/}"; VERSION="${VERSION#[vV]}"; TAGS="$TAGS,$IMAGE:$VERSION,$IMAGE:alpha" ;;
+            refs/tags/*-devel) VERSION="${GITHUB_REF#refs/tags/}"; VERSION="${VERSION#[vV]}"; TAGS="$TAGS,$IMAGE:$VERSION" ;;
             refs/tags/*) VERSION="${GITHUB_REF#refs/tags/}"; VERSION="${VERSION#[vV]}"; TAGS="$TAGS,$IMAGE:$VERSION,$IMAGE:latest,$IMAGE:$(date -u +%y%m)" ;;
           esac
           {
@@ -2547,7 +2556,7 @@ jobs:
             docker buildx imagetools create -t "$DEST:${ref##*:}" "$ref"
           done
 
-      - name: Build and push devel
+      - name: Build and push daily
         if: github.ref == 'refs/heads/main' && hashFiles('docker/Dockerfile.dev') != ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
@@ -2803,7 +2812,7 @@ concurrency:
   cancel-in-progress: true
 ```
 
-Release workflows (`release.yml`, `beta.yml`, `devel.yml`) MUST use `cancel-in-progress: true` — a newer tag push supersedes the in-flight release build, so the superseded run should be cancelled rather than left to finish.
+Release workflows (`release.yml`, `beta.yml`, `alpha.yml`, `devel.yml`, `daily.yml`) MUST use `cancel-in-progress: true` — a newer tag push supersedes the in-flight release build, so the superseded run should be cancelled rather than left to finish.
 
 Every `actions/upload-artifact` step MUST set a finite `retention-days`:
 
@@ -2964,7 +2973,7 @@ Always write messages so a developer reading only the step name + message unders
 
 ## Release Pre-flight Validation
 
-The GitHub Releases API returns HTTP 422 `"tag_name is not a valid tag"` when the tag does not exist at API call time or is malformed, so the release job owns the tag. **Publishing a version again replaces it:** when a release for the tag already exists (a tag pushed or recreated again), the job deletes that release and its assets and builds and publishes it fresh, so it is always current; stable, beta and devel releases alike, on every provider. A tag that is missing or points elsewhere is deleted and recreated on the built commit; a tag already there is left alone, so the job never starts a second run. `release.yml` and `beta.yml` may carry `workflow_dispatch` to re-run an existing tag: the run is started with that tag selected as the ref and there is no tag input.
+The GitHub Releases API returns HTTP 422 `"tag_name is not a valid tag"` when the tag does not exist at API call time or is malformed, so the release job owns the tag. **Publishing a version again replaces it:** when a release for the tag already exists (a tag pushed or recreated again), the job deletes that release and its assets and builds and publishes it fresh, so it is always current; stable, beta, alpha, devel and daily releases alike, on every provider. Only the release with the same tag is deleted, never another one (`1.0.8-devel` and `1.0.9-devel` are different releases); only `daily` replaces its single rolling release. **No release or image is published when a check fails:** every publishing workflow (release, beta, alpha, devel, daily, docker) runs test, lint, secret scan and vulnerability check in the same run and its publish jobs depend on them: GitHub, Gitea and Forgejo call `ci.yml` as a reusable workflow (job `checks`), GitLab and Jenkins order the check stages before every publishing stage. A tag that is missing or points elsewhere is deleted and recreated on the built commit; a tag already there is left alone, so the job never starts a second run. `release.yml`, `beta.yml`, `alpha.yml` and `devel.yml` may carry `workflow_dispatch` to re-run an existing tag: the run is started with that tag selected as the ref and there is no tag input.
 
 A release job writes the tag and the release, so its credential needs repository write as well as release write: `contents: write` on GitHub, a token with repository write on Gitea and Forgejo, a masked `GITLAB_TOKEN` project access token with the `api` scope on GitLab, and a credential with the same rights on Jenkins.
 
@@ -2986,7 +2995,7 @@ A release job writes the tag and the release, so its credential needs repository
     fi
     tag="${ref#refs/tags/}"
     if ! [[ "$tag" =~ ^[vV]?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      echo "::error::Tag '$tag' is not a stable release tag (MAJOR.MINOR.PATCH, optional leading v or V; a -beta tag belongs to beta.yml)."
+      echo "::error::Tag '$tag' is not a stable release tag (MAJOR.MINOR.PATCH, optional leading v or V; a -beta tag belongs to beta.yml, an -alpha tag to alpha.yml, a -devel tag to devel.yml)."
       exit 1
     fi
     if printf '%s' "$tag" | grep -qP '[[:space:][:cntrl:]]'; then
