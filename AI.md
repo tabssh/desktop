@@ -1,4 +1,4 @@
-# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202701021556
+# {PROJECT_NAME} RUST APPLICATION Specification - 0.0.202701021620
 
 **Name**: {project_name}
 
@@ -1281,7 +1281,7 @@ Canonical job pattern for `ci.yml` / `release.yml`:
 jobs:
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     container:
       image: casjaysdev/rust:latest
       options: "--user 0:0"
@@ -1613,6 +1613,7 @@ All machine-dependent settings MUST be detected at runtime on the target machine
 - **Why a reset, and what the project does meanwhile.** The changes are too large to migrate, so existing installs are reset instead. While migrations are off the project removes every existing migration and the compatibility code around it, keeps the migration list and runner (rewritten clean, with no step), writes every schema, key and name in its final form, cleans up the code, renames and fixes what is wrong and fixes every bug it finds; nothing is written to keep an old form, name or file working.
 - **The record.** The application records the `%Y%m%d%H%M` of this specification's title line as `spec_version` in its config file (the build constant `{PROJECT_NAME}_SPEC_VERSION`; a test fails when it disagrees with the title line of `AI.md`). A first run is a start that finds neither a record nor anything the application stored before (a database, or a file in its data directory); a missing config file alone does not make it one. A first run writes the record whether or not the reset is on, as the later of the constant and a reached `reset_cutoff`, which counts only while `app_reset` is truthy, and never older than a `reset_floor`; an existing install gets it written only by a reset or the migration runner.
 - **The reset cutoff** is `202612311211`. It moves only when a change to this specification alters a setting or a database schema, and it is never later than the timestamp of the title line; a project's `reset_cutoff` may be later. The cutoff in force is the later of the two that has been reached.
+- **A reset starts the counters over.** A reset is a clean slate, so every internal version counter goes back to its first value (`1`, or `0` where the counter starts at `0`): a migration or schema version `3` becomes the first again, and a name such as a cache `*_V4` is renamed `*_V1`. This covers every counter of that kind; the old numbers, names and the code that only reads them are deleted, never kept beside the new ones. It does NOT cover the product release version, `spec_version` and other timestamps, or versions owned by someone else (a dependency, a protocol, a file format of a standard). A defined default is never changed or removed by this: if the default of a setting is `color=red`, it stays `red`.
 - **Reset is step 0 of startup, then startup runs as normal.** It deletes only when `SPEC.md` sets `app_reset` or a `reset_floor` (below); without either it only reads the record and gives the one WARN for an install older than the cutoff. It runs when the application starts to do its work, never for `--help`, `--version` or shell completions, before anything creates or changes state, in exactly this order:
   1. **Paths and instances.** Resolve every app directory. Every instance holds a shared advisory lock on `{config_dir}/instance.lock` (the file and its directory are created when missing) from here until it exits, whether or not its build can reset. A start with a stale record takes that lock exclusive before it changes anything; when it cannot, another instance is running and nothing is touched.
   2. **Read the record, read-only.** The install is **stale** when it is not a first run and its record is missing or older than the cutoff in force. When it is not stale, startup goes on.
@@ -1749,6 +1750,27 @@ The line format of `app.log` and `error.log` (`text` or `json`, default `text`) 
 - Provide machine-readable output when the app advertises it (`--json`, `--plain`, etc.)
 - Help/version output must show the **actual invoked binary name**
 - **No escalation** — help at every level (main, subcommand, nested) must never call `sudo`, require root/admin, or check privilege state; exit immediately with the help text.
+
+## Feedback and Input Controls
+
+These apply to the GUI and, where the control exists there, the TUI.
+
+### Toast, Snackbar, Banner or Modal
+
+| Use | When | Examples |
+|-----|------|----------|
+| **Toast** | A short confirmation or notice that needs nothing from the user; it disappears by itself | "Settings saved", "Copied", "Connected to {name}" |
+| **Snackbar** | The same kind of message when ONE optional action helps; bottom of the screen, one at a time, and ignoring it is safe | "Item deleted · Undo", "Upload failed · Retry", "Message archived · View" |
+| **Banner or status indicator** | A state that lasts; it stays until the state ends | "Disconnected, reconnecting", "Offline", "Update available" |
+| **Modal** | The user must decide or type something before going on, or the action cannot be undone | "Delete this database? This cannot be undone", unsaved changes on close |
+
+A message that matters after it disappears is never only a toast or snackbar; an error on a form field is shown at the field.
+
+**Clearing an input:** every text input, search box and text area that holds user text offers a clear (×) control, shown only while it holds a value and never on a read-only or disabled field. It sits in space reserved for it inside the field's edge, so it never covers the text, the caret or a selection, and never collides with another control of the field (reveal password, copy). It is reachable by keyboard, has an accessible label, returns focus to the field and triggers the same change handling as typing.
+
+**A button never covers content:** a copy button (code block, token, read-only field) or any other button gets its own space, reserved padding or a place beside the content, so text is never under it at any width, zoom or text length, and selecting and copying by hand always works.
+
+---
 
 ## Human-Readable Values (User-Facing Output)
 
@@ -2201,7 +2223,7 @@ No hidden telemetry. Any analytics, crash reporting, or update pings must be doc
 
 ## CI/CD Rules
 
-**A run never wastes build time:** every job sets a time limit (`timeout-minutes`, GitLab `timeout`, Jenkins `timeout`), so a hung step ends the run instead of holding a runner for hours. The cheap gates (format, lint, secret scan, vulnerability check) finish before any long build or publish starts.
+**A run never wastes build time:** every job sets a time limit (`timeout-minutes`, GitLab `timeout`, Jenkins `timeout`), so a hung step ends the run instead of holding a runner until the provider gives up. The limit is sized to what the job does, about twice its normal duration (a multi-architecture image build, a cold compile or a database suite can legitimately take hours); a job that legitimately needs longer raises its limit, never removes it. The cheap gates (format, lint, secret scan, vulnerability check) finish before any long build or publish starts.
 
 | Rule | Description |
 |------|-------------|
@@ -2247,7 +2269,7 @@ jobs:
   build:
     # Inherits read-only — no overrides needed
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     ...
 
   release:
@@ -2411,7 +2433,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -2596,7 +2618,7 @@ jobs:
 
   workflow-policy:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Verify all third-party actions are pinned to a 40-char SHA
@@ -2662,7 +2684,7 @@ jobs:
         run: cargo audit
   image-scan:
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # step-level gates: hashFiles() is not valid in a job-level if
